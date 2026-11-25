@@ -5,7 +5,7 @@
  */
 import { PAINT } from '../config';
 import { createRng, type Rng } from '../lib/rng';
-import type { HSL, PaintEvent } from '../types';
+import type { Gesture, HSL, PaintEvent } from '../types';
 import { hslString } from './palette';
 
 export type Ctx2D = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
@@ -253,8 +253,71 @@ function buildBristles(ev: PaintEvent): BristleGeom {
   return { kind: 'bristle', line, normals, bristles };
 }
 
-export function buildGeometry(ev: PaintEvent): Geometry {
-  return ev.layer === 'dry' || ev.layer === 'mark' ? buildBristles(ev) : buildWash(ev);
+/**
+ * Pintura com os dedos: 3–4 dedos arrastam a tinta. Cada dedo deixa um sulco com núcleo denso
+ * e bordos mais leves (a tinta acumula-se de lado), com falhas quando a tinta se esgota.
+ */
+function buildFingers(ev: PaintEvent): BristleGeom {
+  const rng = createRng(ev.seed ^ 0xf1a9e7);
+  const n = 40;
+  const line = centerline(ev, n);
+  const normals = normalsOf(line);
+  const halfWidth = (ev.width * H) / 2;
+  const fingers = rng.int(3, 4);
+  // dedos juntos: os sulcos tocam-se e misturam-se, como uma mão a arrastar tinta
+  const fingerW = ((2 * halfWidth) / fingers) * 1.12;
+  const bristles = [] as BristleGeom['bristles'];
+  for (let f = 0; f < fingers; f++) {
+    const base = (((f + 0.5) / fingers) * 2 - 1) * 0.92 + rng.gauss() * 0.04;
+    const ph = rng.range(0, Math.PI * 2);
+    const freq = rng.range(1.5, 3.5);
+    // dedos centrais mais compridos, como numa mão real
+    const reach = 1 - Math.abs(base) * rng.range(0.08, 0.2);
+    for (const part of [
+      { d: 0, w: 0.95, a: 0.55, dl: 4 },
+      { d: -0.38, w: 0.24, a: 0.8, dl: -12 },
+      { d: 0.38, w: 0.24, a: 0.8, dl: -12 },
+      { d: -0.1, w: 0.3, a: 0.45, dl: -4 },
+      { d: 0.08, w: 0.12, a: 0.35, dl: 14 },
+    ]) {
+      const offset: number[] = [];
+      const on = new Uint8Array(n + 1);
+      let noise = rng.next();
+      for (let i = 0; i <= n; i++) {
+        const u = i / n;
+        const wob = Math.sin(u * freq + ph) * 0.05;
+        offset.push((base + wob) * halfWidth + part.d * fingerW);
+        noise = noise * 0.75 + rng.next() * 0.25;
+        on[i] = noise > 0.04 + ev.dryness * 0.5 * Math.pow(u, 2.2) ? 1 : 0;
+      }
+      bristles.push({ offset, on, width: fingerW * part.w, alpha: part.a * rng.range(0.85, 1), dl: part.dl + rng.range(-3, 3), from: rng.range(0, 0.04), to: reach });
+    }
+  }
+  return { kind: 'bristle', line, normals, bristles };
+}
+
+export function buildGeometry(ev: PaintEvent, gesture: Gesture = 'pincel'): Geometry {
+  if (ev.layer === 'dry') return gesture === 'maos' ? buildFingers(ev) : buildBristles(ev);
+  return ev.layer === 'mark' ? buildBristles(ev) : buildWash(ev);
+}
+
+/** Ponto e direção do gesto no progresso p (0..1), em coordenadas base — usado pela mão. */
+export function strokePoint(ev: PaintEvent, p: number): { x: number; y: number; angle: number } {
+  const sx = ev.x * W;
+  const sy = ev.y * H;
+  const L = ev.length * H;
+  const dx = Math.cos(ev.angle);
+  const dy = Math.sin(ev.angle);
+  const ex = sx + dx * L;
+  const ey = sy + dy * L;
+  const cx = (sx + ex) / 2 - dy * ev.curve * L * 0.35;
+  const cy = (sy + ey) / 2 + dx * ev.curve * L * 0.35;
+  const t = Math.max(0, Math.min(1, p));
+  const x = (1 - t) * (1 - t) * sx + 2 * (1 - t) * t * cx + t * t * ex;
+  const y = (1 - t) * (1 - t) * sy + 2 * (1 - t) * t * cy + t * t * ey;
+  const tx = 2 * (1 - t) * (cx - sx) + 2 * t * (ex - cx);
+  const ty = 2 * (1 - t) * (cy - sy) + 2 * t * (ey - cy);
+  return { x, y, angle: Math.atan2(ty, tx) };
 }
 
 /* ------------------------------------------------------------------ */

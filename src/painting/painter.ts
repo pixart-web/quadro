@@ -9,6 +9,7 @@
  */
 import { PAINT } from '../config';
 import type { PaintEvent, PaintingPlan } from '../types';
+import { drawHand, handPose } from './hand';
 import { buildGeometry, createCanvas, drawEvent, drawPaper, get2d, type Ctx2D, type Geometry } from './strokes';
 
 type AnyCanvas = HTMLCanvasElement | OffscreenCanvas;
@@ -57,7 +58,7 @@ export class PaintingRenderer {
   private geometry(ev: PaintEvent): Geometry {
     let g = this.geomCache.get(ev.id);
     if (!g) {
-      g = buildGeometry(ev);
+      g = buildGeometry(ev, this.plan.gesture);
       this.geomCache.set(ev.id, g);
     }
     return g;
@@ -101,7 +102,7 @@ export class PaintingRenderer {
   }
 
   /** Desenha o estado do quadro no instante T (segundos de áudio) em `ctx`. */
-  renderAt(ctx: Ctx2D, T: number): RenderInfo {
+  renderAt(ctx: Ctx2D, T: number, opts: { hand?: boolean } = {}): RenderInfo {
     if (this.disposed) return { committed: 0, active: 0, started: [] };
     const target = this.targetPtr(T);
     if (target < this.ptr) {
@@ -130,6 +131,7 @@ export class PaintingRenderer {
       }
     }
     ctx.restore();
+    if (opts.hand && this.plan.gesture === 'maos') drawHand(ctx, handPose(this.plan, T));
     return { committed: this.ptr, active, started };
   }
 

@@ -3,7 +3,7 @@
  * atmosfera (letra/ambiente) → temperatura, luminosidade e contraste. Sem aleatoriedade.
  */
 import { clamp } from '../lib/rng';
-import type { Atmosphere, AudioAnalysis, HSL, SectionPalette } from '../types';
+import type { Atmosphere, AudioAnalysis, HSL, PaletteScheme, SectionPalette } from '../types';
 
 const wrap = (h: number) => ((h % 360) + 360) % 360;
 
@@ -48,7 +48,21 @@ export function combineAtmospheres(...items: (Atmosphere | null | undefined)[]):
   return { valence: clamp(out.valence, -1, 1), energy: clamp(out.energy, -1, 1), warmth: clamp(out.warmth, -1, 1) };
 }
 
-export function buildPalettes(a: AudioAnalysis, atm: Atmosphere): SectionPalette[] {
+/**
+ * Escolha automática e transparente do esquema de cor a partir da análise:
+ * material pouco tonal (ruído, percussão, voz falada) → preto e branco;
+ * música enérgica e com muitos eventos rítmicos → multicor; caso contrário → harmónico.
+ */
+export function resolveScheme(a: AudioAnalysis, scheme: PaletteScheme): Exclude<PaletteScheme, 'auto'> {
+  if (scheme !== 'auto') return scheme;
+  if (a.isSilent || a.tonalness < 0.4 || a.key.confidence < 0.3) return 'pb';
+  if (a.stats.onsetRate > 2.5 && a.stats.meanIntensity > 0.45) return 'multicor';
+  return 'harmonica';
+}
+
+export function buildPalettes(a: AudioAnalysis, atm: Atmosphere, scheme: Exclude<PaletteScheme, 'auto'> = 'harmonica'): SectionPalette[] {
+  if (scheme === 'pb') return buildMono(a, atm);
+  if (scheme === 'multicor') return buildMulti(a, atm);
   const conf = a.key.confidence;
   const minor = a.key.mode === 'menor';
   const baseHue = tonicHue(a.key.tonic) + (minor ? 8 : 0);
@@ -82,6 +96,46 @@ export function buildPalettes(a: AudioAnalysis, atm: Atmosphere): SectionPalette
       accent: hsl(acc, (62 + energy * 10) * satFactor + satShift, 56 + lightShift * 0.6),
       earth: hsl(acc + 14, 40 * satFactor + satShift * 0.5, 68 + lightShift * 0.5),
       charcoal: hsl(mixHue(h, 30, 0.7), 8, 16 + lightShift * 0.3),
+    };
+  });
+}
+
+/** Preto e branco: tinta-da-china e cinzas, com um leve tom sépia; a atmosfera só mexe na luz e no contraste. */
+function buildMono(a: AudioAnalysis, atm: Atmosphere): SectionPalette[] {
+  const light = atm.valence * 6;
+  const contrast = atm.energy * 5;
+  return a.sections.map((sec) => {
+    const e = sec.energy * 6;
+    const tone = (l: number) => hsl(32, 4, l);
+    return {
+      deep: tone(13 - contrast - e + light * 0.3),
+      mid: tone(40 - e * 0.5 + light),
+      light: tone(74 + light),
+      accent: tone(26 - contrast + light * 0.5),
+      earth: tone(58 + light),
+      charcoal: tone(7),
+    };
+  });
+}
+
+/** Multicor: vários pigmentos distribuídos pelo círculo; cada secção roda a atribuição. */
+function buildMulti(a: AudioAnalysis, atm: Atmosphere): SectionPalette[] {
+  const start = (a.key.tonic * 7) % 12;
+  const lightShift = atm.valence * 7;
+  const satShift = atm.energy * 10;
+  const warmTarget = atm.warmth >= 0 ? 32 : 205;
+  const warmAmt = Math.abs(atm.warmth) * 0.25;
+  const pig = (i: number) => mixHue(PIGMENT_HUES[((i % 12) + 12) % 12], warmTarget, warmAmt);
+  return a.sections.map((sec, k) => {
+    const i = start + k * 2;
+    const sat = 62 + sec.energy * 18 + satShift;
+    return {
+      deep: hsl(pig(i), sat, 30 + lightShift * 0.4),
+      mid: hsl(pig(i + 4), sat - 6, 50 + lightShift),
+      light: hsl(pig(i + 8), sat - 18, 72 + lightShift),
+      accent: hsl(pig(i + 6), sat + 6, 54 + lightShift * 0.6),
+      earth: hsl(pig(i + 9), sat - 14, 64 + lightShift * 0.5),
+      charcoal: hsl(30, 8, 15),
     };
   });
 }

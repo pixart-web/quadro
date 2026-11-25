@@ -128,12 +128,13 @@ export async function exportVideo(
     await audioSource.add(encAudio);
     audioSource.close();
     const fps = PAINT.videoFps;
-    const duration = audio.duration;
+    // cobre a faixa inteira e, se preciso, mais ~1,7 s para a mão sair e o último fotograma ficar igual ao PNG
+    const duration = plan.gesture === 'maos' ? Math.max(audio.duration, plan.endTime + 1.7) : audio.duration;
     const frames = Math.ceil(duration * fps);
     for (let i = 0; i < frames; i++) {
       if (signal.aborted) throw new CancelledError();
       const t = i / fps;
-      renderer.renderAt(ctx, t);
+      renderer.renderAt(ctx, t, { hand: true });
       await videoSource.add(t, Math.min(1 / fps, duration - t));
       if (i % 10 === 0) {
         onProgress(i / frames);

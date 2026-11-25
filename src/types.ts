@@ -113,6 +113,10 @@ export interface TextReading {
 }
 
 export type PaintMood = 'calmo' | 'luminoso' | 'melancolico' | 'intenso';
+/** Esquema de cor: automático (decidido pela música), harmónico, preto e branco ou multicor. */
+export type PaletteScheme = 'auto' | 'harmonica' | 'pb' | 'multicor';
+/** Forma de pintar: com as mãos (dedos, sem pincel) ou com pincel. */
+export type Gesture = 'maos' | 'pincel';
 export type MusicMood = 'serena' | 'nostalgica' | 'inquietante';
 
 /* ------------------------------------------------------------------ */
@@ -153,7 +157,7 @@ export interface PaintEvent {
   seed: number;
   bristles: number;
   dryness: number;
-  source: 'abertura' | 'pulso' | 'respiração' | 'secção' | 'fecho';
+  source: 'abertura' | 'pulso' | 'respiração' | 'secção' | 'acabamento' | 'fecho';
 }
 
 export interface Composition {
@@ -182,6 +186,9 @@ export interface PaintingPlan {
   endTime: number;
   composition: Composition;
   palettes: SectionPalette[];
+  /** Esquema efetivamente usado (o automático é resolvido a partir da análise). */
+  scheme: Exclude<PaletteScheme, 'auto'>;
+  gesture: Gesture;
   paperSeed: number;
   events: PaintEvent[];
   /** Fontes que influenciaram o plano, para mostrar ao utilizador. */

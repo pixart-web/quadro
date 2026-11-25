@@ -14,17 +14,26 @@ import type {
   Composition,
   PaintEvent,
   PaintLayer,
+  Gesture,
+  PaletteScheme,
   PaintMood,
   PaintingPlan,
   TextReading,
 } from '../types';
-import { buildPalettes, combineAtmospheres } from './palette';
+import { buildPalettes, combineAtmospheres, resolveScheme } from './palette';
 
 export interface PlanOptions {
   seed: number;
   lyrics: TextReading | null;
   mood: PaintMood | null;
+  scheme?: PaletteScheme;
+  gesture?: Gesture;
 }
+
+/** Fator de abrandamento dos gestos (1 = rápido; valores maiores → pintura mais lenta e contínua). */
+export const SLOW = 2.2;
+/** Fração final da faixa reservada ao acabamento (acentos e contrastes que revelam o quadro). */
+export const FINALE = 0.15;
 
 const ASPECT = 1.6;
 
@@ -54,6 +63,7 @@ interface Trigger {
   strength: number;
   source: PaintEvent['source'];
   forced?: PaintLayer;
+  role?: ColorRole;
 }
 
 function buildComposition(a: AudioAnalysis, rng: Rng, rhythmic: number): Composition {
@@ -111,7 +121,7 @@ function collectTriggers(a: AudioAnalysis, start: number, end: number): Trigger[
     const next = times[i + 1];
     for (;;) {
       const I = sampleCurve(a.intensity, hop, t);
-      const interval = lerp(1.6, 0.55, I);
+      const interval = lerp(2.8, 1.3, I);
       t += interval;
       if (t >= next - 0.25) break;
       const It = sampleCurve(a.intensity, hop, t);
@@ -120,7 +130,7 @@ function collectTriggers(a: AudioAnalysis, start: number, end: number): Trigger[
     }
   }
   const all = [...out, ...filled].sort((x, y) => x.t - y.t);
-  const maxEvents = Math.round(clamp((end - start) * 5.5, 40, 1300));
+  const maxEvents = Math.round(clamp((end - start) * 2.4, 24, 700));
   if (all.length <= maxEvents) return all;
   return all
     .map((tr, i) => ({ tr, i }))
@@ -133,7 +143,7 @@ function collectTriggers(a: AudioAnalysis, start: number, end: number): Trigger[
 const ROLE_WEIGHTS: Record<PaintLayer, (u: number, I: number, rhythmic: number) => [ColorRole[], number[]]> = {
   ground: () => [['light', 'earth', 'mid'], [3, 1.2, 0.8]],
   wash: (u, I) => [['mid', 'light', 'deep', 'accent', 'earth'], [2, 1.2, 0.8 + 2 * u + I, 0.9, 0.6]],
-  dry: (_u, _I, r) => [['deep', 'mid', 'accent', 'charcoal'], [2.2, 1, 1, 0.2 + 0.7 * r]],
+  dry: (u, _I, r) => [['deep', 'mid', 'accent', 'charcoal'], [1.2 + 2 * u, 1.4 - u * 0.6, 1, 0.1 + 0.7 * r * u]],
   mark: () => [['charcoal', 'deep'], [3, 1]],
   glaze: () => [['light', 'accent', 'earth'], [1, 0.6, 0.6]],
 };
@@ -141,7 +151,9 @@ const ROLE_WEIGHTS: Record<PaintLayer, (u: number, I: number, rhythmic: number) 
 export function buildPaintingPlan(a: AudioAnalysis, opts: PlanOptions): PaintingPlan {
   const rng = createRng(mixSeed('composicao', analysisFingerprint(a), opts.seed));
   const atm = combineAtmospheres(opts.lyrics?.atmosphere, moodAtmosphere(opts.mood));
-  const palettes = buildPalettes(a, atm);
+  const scheme = resolveScheme(a, opts.scheme ?? 'auto');
+  const gesture = opts.gesture ?? 'maos';
+  const palettes = buildPalettes(a, atm, scheme);
   const rhythmic = clamp(a.stats.onsetRate / 4) * (0.35 + 0.65 * a.tempo.confidence);
   // a abertura coincide com o primeiro evento rítmico quando este marca a entrada do som
   const firstOnset = a.onsets.find((o) => o.time >= a.firstSoundTime - 0.05 && o.time <= a.firstSoundTime + 0.15);
@@ -153,7 +165,32 @@ export function buildPaintingPlan(a: AudioAnalysis, opts: PlanOptions): Painting
   const triggers: Trigger[] = [];
   if (!a.isSilent) {
     triggers.push({ t: start, strength: 0.5, source: 'abertura', forced: 'ground' });
-    triggers.push(...collectTriggers(a, start + 0.05, end - 0.6));
+    // o corpo da pintura ocupa a faixa até ao acabamento; o fim fica reservado à revelação
+    const finaleStart = end - Math.max(2.5, (end - start) * FINALE);
+    triggers.push(...collectTriggers(a, start + 0.05, finaleStart));
+    const finaleLen = end - 1.9 - finaleStart;
+    if (finaleLen > 0.5) {
+      const n = Math.round(clamp(finaleLen / 1.1, 3, 16));
+      const cycle: [PaintLayer, ColorRole][] = [
+        ['dry', 'deep'],
+        ['mark', 'charcoal'],
+        ['dry', 'light'],
+        ['wash', 'accent'],
+        ['dry', 'deep'],
+        ['dry', 'accent'],
+        ['mark', 'charcoal'],
+        ['dry', 'light'],
+      ];
+      for (let k = 0; k < n; k++) {
+        let t = finaleStart + (finaleLen * (k + 0.5)) / n;
+        // o acabamento também acompanha a música: alinha com o ataque mais próximo, se houver
+        const near = a.onsets.reduce<number | null>((best, o) => (Math.abs(o.time - t) < 0.6 && (best === null || Math.abs(o.time - t) < Math.abs(best - t)) ? o.time : best), null);
+        if (near !== null) t = near;
+        if (inSilence(a, t)) continue;
+        const [forced, role] = cycle[k % cycle.length];
+        triggers.push({ t, strength: 0.6 + 0.4 * sampleCurve(a.intensity, hop, t), source: 'acabamento', forced, role });
+      }
+    }
     a.sections.forEach((s, i) => {
       if (i > 0 && s.boundaryConfidence > 0.1 && s.start < end - 1 && !inSilence(a, s.start)) {
         triggers.push({ t: s.start, strength: 0.6, source: 'secção', forced: 'wash' });
@@ -187,10 +224,12 @@ export function buildPaintingPlan(a: AudioAnalysis, opts: PlanOptions): Painting
       layer = rng.weighted<PaintLayer>(['ground', 'wash', 'dry', 'mark', 'glaze'], w);
     }
     const [roles, rw] = ROLE_WEIGHTS[layer](u, I, rhythmic);
-    const role = rng.weighted(roles, rw);
+    const pickedRole = rng.weighted(roles, rw);
+    const role = tr.role ?? pickedRole;
 
-    const focus = composition.foci[composition.sectionFocus[sec] ?? 0];
-    const spreadBase = 0.11 + 0.2 * section.energy + (layer === 'ground' || layer === 'glaze' ? 0.12 : 0);
+    // no acabamento os acentos concentram-se no foco principal
+    const focus = composition.foci[tr.source === 'acabamento' ? 0 : (composition.sectionFocus[sec] ?? 0)];
+    const spreadBase = (0.11 + 0.2 * section.energy + (layer === 'ground' || layer === 'glaze' ? 0.12 : 0)) * (tr.source === 'acabamento' ? 0.7 : 1);
     let angle = composition.flowAngle + rng.gauss() * (layer === 'mark' ? 0.55 : layer === 'ground' ? 0.12 : 0.28);
     if (layer === 'dry' && rng.chance(0.25)) angle += Math.PI;
 
@@ -200,7 +239,7 @@ export function buildPaintingPlan(a: AudioAnalysis, opts: PlanOptions): Painting
     let opacity = 0;
     let bristles = 0;
     let dryness = 0;
-    const shorten = 1 - 0.4 * rhythmic;
+    const shorten = (1 - 0.35 * rhythmic) * SLOW;
     switch (layer) {
       case 'ground':
         len = rng.range(0.55, 0.9);
@@ -217,7 +256,7 @@ export function buildPaintingPlan(a: AudioAnalysis, opts: PlanOptions): Painting
       case 'dry':
         len = rng.range(0.16, 0.38) * (0.6 + 0.5 * I + 0.4 * s);
         wid = rng.range(0.04, 0.095) * (0.7 + 0.5 * I);
-        dur = rng.range(0.25, 0.6);
+        dur = rng.range(0.3, 0.65) * SLOW;
         opacity = rng.range(0.55, 0.85);
         bristles = rng.int(18, 42);
         dryness = clamp(rng.range(0.25, 0.7) + rhythmic * 0.2);
@@ -225,7 +264,7 @@ export function buildPaintingPlan(a: AudioAnalysis, opts: PlanOptions): Painting
       case 'mark':
         len = rng.range(0.08, 0.22) * (0.6 + s);
         wid = rng.range(0.006, 0.016);
-        dur = rng.range(0.15, 0.35);
+        dur = rng.range(0.2, 0.4) * SLOW;
         opacity = rng.range(0.5, 0.75) + 0.2 * s;
         bristles = rng.int(2, 5);
         dryness = rng.range(0.4, 0.8);
@@ -233,7 +272,7 @@ export function buildPaintingPlan(a: AudioAnalysis, opts: PlanOptions): Painting
       case 'glaze':
         len = rng.range(0.6, 1.0);
         wid = rng.range(0.35, 0.55);
-        dur = rng.range(1.2, 1.8);
+        dur = rng.range(1.2, 1.8) * SLOW;
         opacity = rng.range(0.05, 0.09) * glazeGain;
         break;
     }
@@ -254,6 +293,8 @@ export function buildPaintingPlan(a: AudioAnalysis, opts: PlanOptions): Painting
     const curve = rng.range(-0.45, 0.45);
     const seed = rng.uint();
     if (tr.t + dur > end) dur = Math.max(0.04, end - tr.t);
+    // o valor e o contraste crescem ao longo da faixa: o quadro só fica resolvido no fim
+    if (layer === 'wash' || layer === 'dry' || layer === 'mark') opacity *= lerp(0.45, 1.05, u);
     events.push({
       id: events.length,
       t: tr.t,
@@ -286,6 +327,8 @@ export function buildPaintingPlan(a: AudioAnalysis, opts: PlanOptions): Painting
     endTime,
     composition,
     palettes,
+    scheme,
+    gesture,
     paperSeed: mixSeed('papel', opts.seed),
     events,
     influences: {
@@ -296,6 +339,8 @@ export function buildPaintingPlan(a: AudioAnalysis, opts: PlanOptions): Painting
             'A intensidade define a escala e a densidade de cada gesto.',
             `Conteúdo tonal (${key}, confiança ${Math.round(a.key.confidence * 100)}%) orienta a matiz${a.key.confidence < 0.35 ? ' — baixa confiança, paleta mais neutra' : ''}.`,
             `${a.sections.length} ${a.sections.length === 1 ? 'secção' : 'secções'}: cada mudança desloca o foco da composição.`,
+            `Paleta ${scheme === 'pb' ? 'a preto e branco' : scheme === 'multicor' ? 'multicor' : 'harmónica'}${opts.scheme === 'auto' || !opts.scheme ? ' (escolha automática)' : ''}.`,
+            `Os últimos ${Math.round(FINALE * 100)}% da faixa estão reservados ao acabamento: o quadro só se revela no fim.`,
           ],
       lyrics: opts.lyrics?.provided
         ? [
