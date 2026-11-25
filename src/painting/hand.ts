@@ -1,17 +1,16 @@
 /**
- * Mão a pintar (sem pincel), desenhada em código por cima do quadro.
- * A posição é uma função pura do tempo do áudio: segue a ponta do gesto em curso, desloca-se
- * entre gestos levantada da tela, entra pelo fundo no início e sai no fim (o último fotograma
- * fica igual ao PNG). Não faz parte do quadro — nunca é consolidada nem exportada no PNG.
+ * Trajetória da mão: função pura do tempo do áudio. Segue a ponta do gesto em curso, desloca-se
+ * levantada entre gestos, entra pelo fundo da tela no início e sai no fim (o último fotograma fica
+ * igual ao PNG). O desenho realista (mão 3D articulada) está em `hand3d.ts`.
  */
 import { PAINT } from '../config';
 import type { HSL, PaintEvent, PaintingPlan } from '../types';
-import { hslString } from './palette';
-import { strokePoint, type Ctx2D } from './strokes';
+import { strokePoint } from './strokes';
 
 const W = PAINT.baseWidth;
 const H = PAINT.baseHeight;
-const OFF = { x: W * 0.62, y: H + 420 };
+/** Ponto de onde a mão entra e para onde sai (abaixo da tela, do lado do ombro direito). */
+export const HAND_HOME = { x: W * 0.78, y: H + 520 };
 
 interface Target {
   x: number;
@@ -42,15 +41,16 @@ const followable = (e: PaintEvent) => e.layer !== 'glaze';
 function target(plan: PaintingPlan, T: number, maxDur: number): Target {
   const ev = plan.events;
   const idx = lastStartedIndex(ev, T);
-  // gesto ativo mais recente
   for (let i = idx; i >= 0 && ev[i].t >= T - maxDur; i--) {
     const e = ev[i];
     if (followable(e) && T < e.t + e.dur) {
       const p = strokePoint(e, (T - e.t) / e.dur);
-      return { x: p.x, y: p.y, angle: p.angle, lift: 0, color: e.color, visible: 1 };
+      // pressão: os dedos assentam no início do gesto e aliviam no fim
+      const u = (T - e.t) / e.dur;
+      const lift = u < 0.08 ? 1 - u / 0.08 : u > 0.92 ? (u - 0.92) / 0.08 : 0;
+      return { x: p.x, y: p.y, angle: p.angle, lift: lift * 0.35, color: e.color, visible: 1 };
     }
   }
-  // entre gestos: viaja levantada do fim do anterior para o início do seguinte
   let prev: PaintEvent | null = null;
   let prevEnd = -Infinity;
   for (let i = idx; i >= 0; i--) {
@@ -69,176 +69,67 @@ function target(plan: PaintingPlan, T: number, maxDur: number): Target {
     }
   const a = prev ? strokePoint(prev, 1) : null;
   const b = next ? strokePoint(next, 0) : null;
-  if (a && b && next) {
+  if (a && b && next && prev) {
     const g = ease(Math.min(1, Math.max(0, (T - prevEnd) / Math.max(0.05, next.t - prevEnd))));
-    return { x: a.x + (b.x - a.x) * g, y: a.y + (b.y - a.y) * g, angle: a.angle + (b.angle - a.angle) * g, lift: Math.sin(Math.PI * g), color: prev!.color, visible: 1 };
+    // arco: a mão levanta-se mais em deslocações longas
+    const dist = Math.hypot(b.x - a.x, b.y - a.y);
+    const lift = Math.sin(Math.PI * g) * Math.min(1, 0.35 + dist / 500);
+    return { x: a.x + (b.x - a.x) * g, y: a.y + (b.y - a.y) * g, angle: a.angle + (b.angle - a.angle) * g, lift: Math.max(0.35, lift), color: prev.color, visible: 1 };
   }
   if (!a && b && next) {
-    // entrada pelo fundo da tela
-    const g = ease(Math.min(1, Math.max(0, 1 - (next.t - T) / 1.4)));
-    return { x: OFF.x + (b.x - OFF.x) * g, y: OFF.y + (b.y - OFF.y) * g, angle: b.angle, lift: 1 - g * 0.6, color: null, visible: g > 0 ? 1 : 0 };
+    const g = ease(Math.min(1, Math.max(0, 1 - (next.t - T) / 1.6)));
+    return { x: HAND_HOME.x + (b.x - HAND_HOME.x) * g, y: HAND_HOME.y + (b.y - HAND_HOME.y) * g, angle: b.angle, lift: 1 - g * 0.65, color: null, visible: g > 0 ? 1 : 0 };
   }
   if (a && prev) {
-    // saída no fim: a mão retira-se e deixa o quadro completo à vista
     const g = ease(Math.min(1, Math.max(0, (T - prevEnd) / 1.6)));
-    return { x: a.x + (OFF.x - a.x) * g, y: a.y + (OFF.y - a.y) * g, angle: a.angle, lift: Math.min(1, g * 2), color: prev.color, visible: g < 1 ? 1 : 0 };
+    return { x: a.x + (HAND_HOME.x - a.x) * g, y: a.y + (HAND_HOME.y - a.y) * g, angle: a.angle, lift: Math.min(1, 0.35 + g * 1.5), color: prev.color, visible: g < 1 ? 1 : 0 };
   }
-  return { x: OFF.x, y: OFF.y, angle: 0, lift: 1, color: null, visible: 0 };
+  return { x: HAND_HOME.x, y: HAND_HOME.y, angle: 0, lift: 1, color: null, visible: 0 };
 }
 
 export interface HandPose {
+  /** Ponto de contacto em coordenadas base. */
   x: number;
   y: number;
-  rot: number;
+  /** Direção do gesto (radianos, coordenadas base). */
+  angle: number;
+  /** Velocidade em px base por segundo (para o arrasto do pulso). */
+  vx: number;
+  vy: number;
+  /** 0 = dedos assentes na tela, 1 = mão levantada. */
   lift: number;
   color: HSL | null;
   visible: boolean;
+  T: number;
 }
 
-/** Pose suavizada (média de amostras recentes — continua a ser função pura do tempo). */
-export function handPose(plan: PaintingPlan, T: number): HandPose {
-  if (!plan.events.length) return { x: 0, y: 0, rot: 0, lift: 1, color: null, visible: false };
-  const maxDur = plan.events.reduce((m, e) => Math.max(m, e.dur), 0);
-  const now = target(plan, T, maxDur);
+function smoothed(plan: PaintingPlan, T: number, maxDur: number) {
   let sx = 0;
   let sy = 0;
-  let sa = 0;
+  let sl = 0;
+  let ss = 0;
+  let sc = 0;
   let wsum = 0;
-  for (let k = 0; k < 6; k++) {
-    const tt = target(plan, T - k * 0.045, maxDur);
-    const w = 1 / (1 + k);
+  // núcleo suave: a mão tem inércia, mas não se atrasa muito em relação ao som
+  for (let k = 0; k < 8; k++) {
+    const tt = target(plan, T - k * 0.035, maxDur);
+    const w = Math.exp(-k * 0.45);
     sx += tt.x * w;
     sy += tt.y * w;
-    sa += Math.sin(tt.angle) * w;
+    sl += tt.lift * w;
+    ss += Math.sin(tt.angle) * w;
+    sc += Math.cos(tt.angle) * w;
     wsum += w;
   }
-  // a mão direita vem de baixo; a direção do gesto inclina-a ligeiramente
-  const rot = -0.32 + (sa / wsum) * 0.28;
-  return { x: sx / wsum, y: sy / wsum, rot, lift: now.lift, color: now.color, visible: now.visible > 0 };
+  return { x: sx / wsum, y: sy / wsum, lift: sl / wsum, angle: Math.atan2(ss, sc) };
 }
 
-const SKIN = '#e2b597';
-const SKIN_DARK = '#c48d6e';
-const OUTLINE = 'rgba(120, 72, 50, 0.75)';
-
-interface Finger {
-  bx: number;
-  by: number;
-  tx: number;
-  ty: number;
-  w: number;
-  painted: boolean;
-}
-
-function handShape(S: number): { fingers: Finger[]; thumb: Finger } {
-  return {
-    fingers: [
-      { bx: -0.15 * S, by: 0.42 * S, tx: -0.05 * S, ty: 0, w: 0.105 * S, painted: true },
-      { bx: -0.03 * S, by: 0.4 * S, tx: 0.08 * S, ty: 0.015 * S, w: 0.11 * S, painted: true },
-      { bx: 0.09 * S, by: 0.43 * S, tx: 0.2 * S, ty: 0.1 * S, w: 0.1 * S, painted: true },
-      { bx: 0.19 * S, by: 0.5 * S, tx: 0.29 * S, ty: 0.25 * S, w: 0.085 * S, painted: false },
-    ],
-    thumb: { bx: -0.2 * S, by: 0.72 * S, tx: -0.34 * S, ty: 0.42 * S, w: 0.12 * S, painted: false },
-  };
-}
-
-function silhouette(ctx: Ctx2D, S: number, fill: string, grow = 0) {
-  const { fingers, thumb } = handShape(S);
-  ctx.fillStyle = fill;
-  ctx.strokeStyle = fill;
-  ctx.lineCap = 'round';
-  // antebraço
-  ctx.beginPath();
-  ctx.moveTo(-0.24 * S - grow, 0.8 * S);
-  ctx.lineTo(0.26 * S + grow, 0.78 * S);
-  ctx.lineTo(0.5 * S + grow, 3.2 * S);
-  ctx.lineTo(-0.05 * S - grow, 3.2 * S);
-  ctx.closePath();
-  ctx.fill();
-  // palma
-  ctx.beginPath();
-  ctx.ellipse(0.02 * S, 0.62 * S, 0.29 * S + grow, 0.3 * S + grow, -0.15, 0, Math.PI * 2);
-  ctx.fill();
-  for (const f of [...fingers, thumb]) {
-    ctx.lineWidth = f.w + grow * 2;
-    ctx.beginPath();
-    ctx.moveTo(f.bx, f.by);
-    ctx.quadraticCurveTo((f.bx + f.tx) / 2 + 0.02 * S, (f.by + f.ty) / 2, f.tx, f.ty);
-    ctx.stroke();
-  }
-}
-
-/** Desenha a mão sobre `ctx` (canvas de qualquer tamanho; coordenadas base internas). */
-export function drawHand(ctx: Ctx2D, pose: HandPose) {
-  if (!pose.visible) return;
-  const cw = (ctx.canvas as HTMLCanvasElement).width;
-  const ch = (ctx.canvas as HTMLCanvasElement).height;
-  const S = 250 * (1 + pose.lift * 0.05);
-  ctx.save();
-  ctx.setTransform(cw / W, 0, 0, ch / H, 0, 0);
-  ctx.globalCompositeOperation = 'source-over';
-  ctx.globalAlpha = 1;
-  // sombra projetada na tela (afasta-se quando a mão se levanta)
-  ctx.save();
-  ctx.translate(pose.x + 16 + pose.lift * 34, pose.y + 22 + pose.lift * 40);
-  ctx.rotate(pose.rot);
-  ctx.globalAlpha = 0.16 - pose.lift * 0.05;
-  silhouette(ctx, S, '#3b2a1f', 4);
-  ctx.restore();
-
-  ctx.translate(pose.x, pose.y - pose.lift * 10);
-  ctx.rotate(pose.rot);
-  const { fingers, thumb } = handShape(S);
-  // contorno e pele
-  silhouette(ctx, S, OUTLINE, 1.6);
-  const g = ctx.createLinearGradient(0, 0, 0.3 * S, 1.2 * S);
-  g.addColorStop(0, '#edc6ab');
-  g.addColorStop(1, SKIN_DARK);
-  silhouette(ctx, S, SKIN);
-  ctx.globalAlpha = 0.55;
-  silhouette(ctx, S, g as unknown as string);
-  ctx.globalAlpha = 1;
-  // manga
-  ctx.fillStyle = '#2b2a28';
-  ctx.beginPath();
-  ctx.moveTo(-0.12 * S, 1.75 * S);
-  ctx.quadraticCurveTo(0.2 * S, 1.62 * S, 0.42 * S, 1.7 * S);
-  ctx.lineTo(0.62 * S, 3.2 * S);
-  ctx.lineTo(-0.1 * S, 3.2 * S);
-  ctx.closePath();
-  ctx.fill();
-  // nós dos dedos e tendões, subtis
-  ctx.strokeStyle = 'rgba(150, 95, 70, 0.35)';
-  ctx.lineWidth = 2;
-  for (const f of fingers) {
-    ctx.beginPath();
-    ctx.moveTo(f.bx * 0.6, 0.78 * S);
-    ctx.lineTo(f.bx, f.by + 0.03 * S);
-    ctx.stroke();
-  }
-  // unhas
-  ctx.fillStyle = 'rgba(246, 214, 200, 0.95)';
-  for (const f of [...fingers, thumb]) {
-    const dx = f.tx - f.bx;
-    const dy = f.ty - f.by;
-    const len = Math.hypot(dx, dy);
-    ctx.beginPath();
-    ctx.ellipse(f.tx - (dx / len) * f.w * 0.35, f.ty - (dy / len) * f.w * 0.35, f.w * 0.28, f.w * 0.36, Math.atan2(dy, dx) + Math.PI / 2, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  // tinta nas pontas dos dedos que pintam
-  if (pose.color) {
-    for (const f of fingers) {
-      if (!f.painted) continue;
-      ctx.fillStyle = hslString(pose.color, 0.85);
-      ctx.beginPath();
-      ctx.ellipse(f.tx, f.ty + f.w * 0.05, f.w * 0.55, f.w * 0.48, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = hslString(pose.color, 0.45);
-      ctx.beginPath();
-      ctx.ellipse(f.tx + f.w * 0.05, f.ty + f.w * 0.55, f.w * 0.42, f.w * 0.3, 0.3, 0, Math.PI * 2);
-      ctx.fill();
-    }
-  }
-  ctx.restore();
+export function handPose(plan: PaintingPlan, T: number): HandPose {
+  const none: HandPose = { x: 0, y: 0, angle: 0, vx: 0, vy: 0, lift: 1, color: null, visible: false, T };
+  if (!plan.events.length) return none;
+  const maxDur = plan.events.reduce((m, e) => Math.max(m, e.dur), 0);
+  const now = target(plan, T, maxDur);
+  const a = smoothed(plan, T, maxDur);
+  const b = smoothed(plan, T - 0.1, maxDur);
+  return { x: a.x, y: a.y, angle: a.angle, vx: (a.x - b.x) / 0.1, vy: (a.y - b.y) / 0.1, lift: Math.min(1, Math.max(0, a.lift)), color: now.color, visible: now.visible > 0, T };
 }

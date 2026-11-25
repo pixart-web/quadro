@@ -17,6 +17,7 @@ import {
 } from 'mediabunny';
 import { PAINT } from '../config';
 import { PaintingRenderer } from '../painting/painter';
+import { HandRig } from '../painting/hand3d';
 import type { PaintingPlan } from '../types';
 import { CancelledError } from '../analysis/pipeline';
 
@@ -108,6 +109,9 @@ export async function exportVideo(
   const ctx = canvas.getContext('2d', { alpha: false });
   if (!ctx) throw new Error('Canvas 2D indisponível.');
   const renderer = new PaintingRenderer(plan, w, h);
+  // mão 3D no vídeo (se WebGL estiver disponível)
+  const rig = plan.gesture === 'maos' ? await HandRig.create(w, h).catch(() => null) : null;
+  renderer.setHand(rig);
   const target = new BufferTarget();
   const output = new Output({
     format: support.container === 'webm' ? new WebMOutputFormat() : new Mp4OutputFormat({ fastStart: 'in-memory' }),
@@ -118,6 +122,7 @@ export async function exportVideo(
   output.addVideoTrack(videoSource, { frameRate: PAINT.videoFps });
   output.addAudioTrack(audioSource);
   const cleanup = () => {
+    rig?.dispose();
     renderer.dispose();
     canvas.width = canvas.height = 1;
   };
