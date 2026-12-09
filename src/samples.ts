@@ -9,6 +9,7 @@ export interface AudioSample {
 export const AUDIO_SAMPLES: AudioSample[] = [
   { id: 'mare', title: 'Maré lenta', subtitle: 'Instrumental calmo, sem batida', url: '/samples/mare-lenta.wav' },
   { id: 'pulso', title: 'Pulso urbano', subtitle: 'Batida marcada, pausa e mudança de andamento', url: '/samples/pulso-urbano.wav' },
+  { id: 'ferro', title: 'Ferro', subtitle: 'Guitarras distorcidas e bombo duplo (pesado)', url: '/samples/ferro.wav' },
   { id: 'sincronia', title: 'Teste de sincronia', subtitle: 'Cliques a cada 0,5 s a partir de 1 s', url: '/samples/sincronia.wav' },
   { id: 'silencio', title: 'Silêncio', subtitle: 'Faixa silenciosa de 6 s', url: '/samples/silencio.wav' },
 ];

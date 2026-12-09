@@ -443,6 +443,7 @@ export function analyzeAudio(
       meanBrightness: cnt ? brSum / cnt : 0,
       onsetRate,
       dynamicRange: cnt ? Math.sqrt(varAcc / cnt) : 0,
+      flatness: isSilent ? 0 : meanFlat,
     },
   };
 }

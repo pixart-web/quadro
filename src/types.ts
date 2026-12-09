@@ -79,6 +79,8 @@ export interface AudioAnalysis {
     onsetRate: number;
     /** Variação da intensidade (desvio-padrão). */
     dynamicRange: number;
+    /** Planura espectral média 0..1 (alta em ruído e guitarras distorcidas). */
+    flatness: number;
   };
 }
 
@@ -114,7 +116,9 @@ export interface TextReading {
 
 export type PaintMood = 'calmo' | 'luminoso' | 'melancolico' | 'intenso';
 /** Esquema de cor: automático (decidido pela música), harmónico, preto e branco ou multicor. */
-export type PaletteScheme = 'auto' | 'harmonica' | 'pb' | 'multicor';
+export type PaletteScheme = 'auto' | 'harmonica' | 'pb' | 'multicor' | 'sombria';
+/** Estilo de pintura (o automático é resolvido a partir da análise). */
+export type PaintStyle = 'auto' | 'abstrato' | 'pontilhismo' | 'caligrafico' | 'campos' | 'pesado';
 /** Forma de pintar: com os dedos (sulcos de 3–4 dedos) ou com pincel (cerdas). */
 export type Gesture = 'maos' | 'pincel';
 export type MusicMood = 'serena' | 'nostalgica' | 'inquietante';
@@ -129,7 +133,22 @@ export interface HSL {
   l: number;
 }
 
-export type PaintLayer = 'ground' | 'wash' | 'dry' | 'mark' | 'glaze';
+export type PaintLayer =
+  | 'ground'
+  | 'wash'
+  | 'dry'
+  | 'mark'
+  | 'glaze'
+  /** grupo de pontos (pontilhismo) */
+  | 'dots'
+  /** traço de tinta com branco voador (caligráfico) */
+  | 'ink'
+  /** passagem de cor sobre um campo retangular (campos de cor) */
+  | 'field'
+  /** golpe de espátula (pesado) */
+  | 'slash'
+  /** escorridos verticais (pesado) */
+  | 'drip';
 export type ColorRole = 'deep' | 'mid' | 'light' | 'accent' | 'earth' | 'charcoal';
 
 export interface PaintEvent {
@@ -189,6 +208,8 @@ export interface PaintingPlan {
   /** Esquema efetivamente usado (o automático é resolvido a partir da análise). */
   scheme: Exclude<PaletteScheme, 'auto'>;
   gesture: Gesture;
+  /** Estilo efetivamente usado. */
+  style: Exclude<PaintStyle, 'auto'>;
   paperSeed: number;
   events: PaintEvent[];
   /** Fontes que influenciaram o plano, para mostrar ao utilizador. */

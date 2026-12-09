@@ -171,6 +171,67 @@ function save(name: string, buf: Float32Array) {
   save('pulso-urbano.wav', buf);
 }
 
+/* ---------------- Ferro (pesado: guitarras distorcidas, bombo duplo) ---------------- */
+{
+  const rng = createRng(31);
+  const r = () => rng.next();
+  const dur = 42;
+  const buf = track(dur);
+  const bpm = 144;
+  const beat = 60 / bpm;
+  // acorde de quinta distorcido: serra + quadrada, saturação forte (tanh)
+  const power = (t0: number, d: number, root: number, amp: number, mute = false) => {
+    const start = Math.floor(t0 * SR);
+    const n = Math.floor((d + (mute ? 0.02 : 0.25)) * SR);
+    const freqs = [midiHz(root), midiHz(root + 7), midiHz(root + 12)];
+    for (let i = 0; i < n && start + i < buf.length; i++) {
+      const t = i / SR;
+      let x = 0;
+      for (const f of freqs) {
+        const ph = (f * t) % 1;
+        x += (2 * ph - 1) * 0.6 + (ph < 0.5 ? 0.4 : -0.4);
+      }
+      let env = Math.min(1, t / 0.004);
+      if (mute) env *= Math.exp(-t / 0.07);
+      else if (t > d) env *= Math.max(0, 1 - (t - d) / 0.25);
+      buf[start + i] += Math.tanh(x * 3.2) * amp * env;
+    }
+  };
+  const E = 40;
+  const riff = [E, E, E, E + 3, E, E, E + 5, E + 6];
+  // introdução: acorde sustentado com realimentação
+  power(0.3, 3.2, E, 0.45);
+  let t = 3.8;
+  let bar = 0;
+  while (t < dur - 3) {
+    const partB = t > 22;
+    for (let k = 0; k < 8; k++) {
+      const tt = t + k * beat * 0.5;
+      const note = riff[k] + (bar % 4 === 3 ? 2 : 0);
+      power(tt, beat * 0.45, note, 0.32, k % 2 === 0);
+      // bateria
+      if (partB) {
+        kick(buf, tt, 0.9);
+        kick(buf, tt + beat * 0.25, 0.8);
+      } else if (k % 4 === 0) kick(buf, tt, 0.95);
+      if (k === 2 || k === 6) {
+        addNoise(buf, tt, 0.06, 0.55, r);
+        addTone(buf, tt, 0.05, 200, 0.25, { decay: 0.06, release: 0.05 });
+      }
+      addNoise(buf, tt, 0.02, 0.12, r, true);
+    }
+    if (bar % 4 === 0) addNoise(buf, t, 0.5, 0.25, r, true);
+    t += beat * 4;
+    bar++;
+  }
+  power(t, 2.4, E - 12 + 12, 0.5);
+  kick(buf, t, 1);
+  addNoise(buf, t, 0.8, 0.3, r, true);
+  fade(buf, 0.05, 1.2);
+  normalize(buf, 0.88);
+  save('ferro.wav', buf);
+}
+
 /* ---------------- Sincronia (cliques em tempos conhecidos) ---------------- */
 {
   const dur = 24;

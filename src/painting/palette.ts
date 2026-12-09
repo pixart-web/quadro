@@ -3,7 +3,7 @@
  * atmosfera (letra/ambiente) → temperatura, luminosidade e contraste. Sem aleatoriedade.
  */
 import { clamp } from '../lib/rng';
-import type { Atmosphere, AudioAnalysis, HSL, PaletteScheme, SectionPalette } from '../types';
+import type { Atmosphere, AudioAnalysis, HSL, PaintStyle, PaletteScheme, SectionPalette } from '../types';
 
 const wrap = (h: number) => ((h % 360) + 360) % 360;
 
@@ -53,8 +53,10 @@ export function combineAtmospheres(...items: (Atmosphere | null | undefined)[]):
  * material pouco tonal (ruído, percussão, voz falada) → preto e branco;
  * música enérgica e com muitos eventos rítmicos → multicor; caso contrário → harmónico.
  */
-export function resolveScheme(a: AudioAnalysis, scheme: PaletteScheme): Exclude<PaletteScheme, 'auto'> {
+export function resolveScheme(a: AudioAnalysis, scheme: PaletteScheme, style: PaintStyle = 'abstrato'): Exclude<PaletteScheme, 'auto'> {
   if (scheme !== 'auto') return scheme;
+  if (style === 'pesado') return 'sombria';
+  if (style === 'caligrafico') return 'pb';
   if (a.isSilent || a.tonalness < 0.4 || a.key.confidence < 0.3) return 'pb';
   if (a.stats.onsetRate > 2.5 && a.stats.meanIntensity > 0.45) return 'multicor';
   return 'harmonica';
@@ -63,6 +65,7 @@ export function resolveScheme(a: AudioAnalysis, scheme: PaletteScheme): Exclude<
 export function buildPalettes(a: AudioAnalysis, atm: Atmosphere, scheme: Exclude<PaletteScheme, 'auto'> = 'harmonica'): SectionPalette[] {
   if (scheme === 'pb') return buildMono(a, atm);
   if (scheme === 'multicor') return buildMulti(a, atm);
+  if (scheme === 'sombria') return buildDark(a, atm);
   const conf = a.key.confidence;
   const minor = a.key.mode === 'menor';
   const baseHue = tonicHue(a.key.tonic) + (minor ? 8 : 0);
@@ -114,6 +117,23 @@ function buildMono(a: AudioAnalysis, atm: Atmosphere): SectionPalette[] {
       accent: tone(26 - contrast + light * 0.5),
       earth: tone(58 + light),
       charcoal: tone(7),
+    };
+  });
+}
+
+/** Sombria (rock, metal, gótico): negro, vermelho-sangue, osso, ferrugem e cinza de cinza. */
+function buildDark(a: AudioAnalysis, atm: Atmosphere): SectionPalette[] {
+  const light = atm.valence * 5;
+  const warm = atm.warmth * 8;
+  return a.sections.map((sec) => {
+    const e = sec.energy;
+    return {
+      deep: hsl(350, 18, 7 + light * 0.3),
+      mid: hsl(356 + warm * 0.3, 68 + e * 12, 30 + e * 6 + light * 0.5),
+      light: hsl(42, 22, 84 + light * 0.4),
+      accent: hsl(24 + warm, 62, 42 + e * 6),
+      earth: hsl(20, 6, 38 + light),
+      charcoal: hsl(0, 0, 4),
     };
   });
 }

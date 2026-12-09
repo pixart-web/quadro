@@ -50,8 +50,8 @@ describe('plano de pintura', () => {
   });
 
   it('calmo e batida produzem quadros diferentes', () => {
-    const calm = buildPaintingPlan(analyzeSample('mare-lenta.wav'), { seed: 1, lyrics: null, mood: null });
-    const beat = buildPaintingPlan(analyzeSample('pulso-urbano.wav'), { seed: 1, lyrics: null, mood: null });
+    const calm = buildPaintingPlan(analyzeSample('mare-lenta.wav'), { seed: 1, lyrics: null, mood: null, style: 'abstrato' });
+    const beat = buildPaintingPlan(analyzeSample('pulso-urbano.wav'), { seed: 1, lyrics: null, mood: null, style: 'abstrato' });
     const share = (p: typeof calm, layers: string[]) => p.events.filter((e) => layers.includes(e.layer)).length / p.events.length;
     console.log('calmo', calm.events.length, 'veladuras', share(calm, ['wash', 'ground']).toFixed(2), 'seco/carvão', share(calm, ['dry', 'mark']).toFixed(2), 'hue', calm.palettes[0].deep.h.toFixed(0));
     console.log('batida', beat.events.length, 'veladuras', share(beat, ['wash', 'ground']).toFixed(2), 'seco/carvão', share(beat, ['dry', 'mark']).toFixed(2), 'hue', beat.palettes[0].deep.h.toFixed(0));

@@ -8,9 +8,9 @@ import { detectVideoSupport, exportPng, exportVideo, type VideoSupport } from '.
 import { readText } from '../interpret/lexicon';
 import { PAINT_MOODS, PITCH_NAMES } from '../interpret/moods';
 import { PaintingRenderer } from '../painting/painter';
-import { buildPaintingPlan } from '../painting/plan';
+import { buildPaintingPlan, STYLE_INFO } from '../painting/plan';
 import { AUDIO_SAMPLES, SAMPLE_LYRICS, type AudioSample } from '../samples';
-import type { AudioAnalysis, Gesture, PaintingPlan, PaintMood, PaletteScheme, TextReading } from '../types';
+import type { AudioAnalysis, Gesture, PaintingPlan, PaintMood, PaintStyle, PaletteScheme, TextReading } from '../types';
 import { Accordion, EditorialTitle, Transport, pct, usePlayerKeys } from './common';
 
 type Status =
@@ -49,6 +49,7 @@ export function MusicView({ active, registerImport }: { active: boolean; registe
   const [mood, setMood] = useState<PaintMood | null>(null);
   const [scheme, setScheme] = useState<PaletteScheme>('auto');
   const [gesture, setGesture] = useState<Gesture>('maos');
+  const [style, setStyle] = useState<PaintStyle>('auto');
   const [player, setPlayer] = useState<AudioPlayer | null>(null);
   const [dragging, setDragging] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -85,8 +86,8 @@ export function MusicView({ active, registerImport }: { active: boolean; registe
   /* ---------------- plano (determinístico) ---------------- */
   const plan: PaintingPlan | null = useMemo(() => {
     if (!analysis) return null;
-    return buildPaintingPlan(analysis, { seed, lyrics, mood, scheme, gesture });
-  }, [analysis, seed, lyrics, mood, scheme, gesture]);
+    return buildPaintingPlan(analysis, { seed, lyrics, mood, scheme, gesture, style });
+  }, [analysis, seed, lyrics, mood, scheme, gesture, style]);
 
   useEffect(() => {
     rendererRef.current?.dispose();
@@ -347,21 +348,44 @@ export function MusicView({ active, registerImport }: { active: boolean; registe
         </div>
         <div className="side-rest">
           <Accordion title="Pintura" defaultOpen>
-            <span className="field-label" id="gesture-label">
-              Gesto
+            <span className="field-label" id="style-label">
+              Estilo
             </span>
-            <div className="chips" role="radiogroup" aria-labelledby="gesture-label">
+            <div className="chips" role="radiogroup" aria-labelledby="style-label">
               {(
                 [
-                  ['maos', 'Dedos'],
-                  ['pincel', 'Pincel'],
-                ] as [Gesture, string][]
+                  ['auto', 'Automático'],
+                  ['abstrato', 'Abstrato'],
+                  ['pontilhismo', 'Pontilhismo'],
+                  ['caligrafico', 'Caligráfico'],
+                  ['campos', 'Campos de cor'],
+                  ['pesado', 'Pesado'],
+                ] as [PaintStyle, string][]
               ).map(([id, label]) => (
-                <button key={id} type="button" role="radio" className="chip" aria-checked={gesture === id} onClick={() => setGesture(id)}>
+                <button key={id} type="button" role="radio" className="chip" aria-checked={style === id} onClick={() => setStyle(id)} title={id === 'auto' ? 'Escolhido pela análise da faixa' : STYLE_INFO[id].description}>
                   {label}
                 </button>
               ))}
             </div>
+            {(plan?.style ?? style) === 'abstrato' && (
+              <>
+                <span className="field-label" id="gesture-label">
+                  Gesto
+                </span>
+                <div className="chips" role="radiogroup" aria-labelledby="gesture-label">
+                  {(
+                    [
+                      ['maos', 'Dedos'],
+                      ['pincel', 'Pincel'],
+                    ] as [Gesture, string][]
+                  ).map(([id, label]) => (
+                    <button key={id} type="button" role="radio" className="chip" aria-checked={gesture === id} onClick={() => setGesture(id)}>
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
             <span className="field-label" id="scheme-label">
               Paleta
             </span>
@@ -372,6 +396,7 @@ export function MusicView({ active, registerImport }: { active: boolean; registe
                   ['harmonica', 'Harmónica'],
                   ['pb', 'Preto e branco'],
                   ['multicor', 'Multicor'],
+                  ['sombria', 'Sombria'],
                 ] as [PaletteScheme, string][]
               ).map(([id, label]) => (
                 <button key={id} type="button" role="radio" className="chip" aria-checked={scheme === id} onClick={() => setScheme(id)}>
@@ -380,9 +405,11 @@ export function MusicView({ active, registerImport }: { active: boolean; registe
               ))}
             </div>
             <p className="note">
-              {scheme === 'auto' && plan
-                ? `Automática: ${plan.scheme === 'pb' ? 'preto e branco' : plan.scheme === 'multicor' ? 'multicor' : 'harmónica'}, escolhida pela análise da faixa. `
+              {plan && style === 'auto' ? `Estilo: ${STYLE_INFO[plan.style].label.toLowerCase()} — ${STYLE_INFO[plan.style].description}. ` : ''}
+              {plan && scheme === 'auto'
+                ? `Paleta: ${({ pb: 'preto e branco', multicor: 'multicor', sombria: 'sombria', harmonica: 'harmónica' } as const)[plan.scheme]}. `
                 : ''}
+              {plan && (style === 'auto' || scheme === 'auto') ? 'Escolhas automáticas feitas pela análise da faixa. ' : ''}
               A pintura acompanha a música e só fica completa na última nota.
             </p>
           </Accordion>

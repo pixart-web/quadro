@@ -18,6 +18,7 @@ import type {
   PaletteScheme,
   PaintMood,
   PaintingPlan,
+  PaintStyle,
   TextReading,
 } from '../types';
 import { buildPalettes, combineAtmospheres, resolveScheme } from './palette';
@@ -28,6 +29,45 @@ export interface PlanOptions {
   mood: PaintMood | null;
   scheme?: PaletteScheme;
   gesture?: Gesture;
+  style?: PaintStyle;
+}
+
+export type ResolvedStyle = Exclude<PaintStyle, 'auto'>;
+
+export const STYLE_INFO: Record<ResolvedStyle, { label: string; description: string }> = {
+  abstrato: { label: 'Abstrato', description: 'veladuras, pinceladas secas e carvão' },
+  pontilhismo: { label: 'Pontilhismo', description: 'grupos de pontos justapostos que entram nas batidas' },
+  caligrafico: { label: 'Caligráfico', description: 'poucos traços de tinta com branco voador e muito vazio' },
+  campos: { label: 'Campos de cor', description: 'grandes campos horizontais construídos por veladuras' },
+  pesado: { label: 'Pesado', description: 'fundo escuro, golpes de espátula, escorridos e esgrafito' },
+};
+
+/**
+ * Escolha automática e transparente do estilo:
+ * intenso e distorcido (brilho/planura espectral altos) → pesado; batida clara → pontilhismo;
+ * quase sem ataques e dinâmica estável → campos de cor; melodia esparsa → caligráfico; resto → abstrato.
+ */
+export function resolveStyle(a: AudioAnalysis, style: PaintStyle = 'auto'): ResolvedStyle {
+  if (style !== 'auto') return style;
+  const st = a.stats;
+  if (a.isSilent) return 'abstrato';
+  if (st.meanIntensity > 0.55 && (st.meanBrightness > 0.6 || st.flatness > 0.38) && st.onsetRate > 1.2) return 'pesado';
+  if (st.onsetRate > 1.5 && a.tempo.confidence > 0.35) return 'pontilhismo';
+  if (st.onsetRate < 0.6 && st.dynamicRange < 0.12) return 'campos';
+  if (st.onsetRate < 1.5 && a.tonalness > 0.5) return 'caligrafico';
+  return 'abstrato';
+}
+
+/** Layer principal de cada estilo e substituições dos gestos fixos (abertura, secções, acabamento). */
+function mapLayer(style: ResolvedStyle, layer: PaintLayer, k = 0): PaintLayer {
+  if (style === 'abstrato') return layer;
+  const main: Record<Exclude<ResolvedStyle, 'abstrato'>, PaintLayer> = { pontilhismo: 'dots', caligrafico: 'ink', campos: 'field', pesado: 'slash' };
+  const m = main[style];
+  if (layer === 'ground') return style === 'caligrafico' ? 'wash' : 'ground';
+  if (layer === 'glaze') return 'glaze';
+  if (layer === 'mark') return style === 'pontilhismo' ? 'dots' : style === 'campos' ? 'field' : 'mark';
+  if (layer === 'wash' && style === 'pesado') return k % 2 ? 'drip' : 'slash';
+  return m;
 }
 
 /** Fator de abrandamento dos gestos (1 = rápido; valores maiores → pintura mais lenta e contínua). */
@@ -146,12 +186,61 @@ const ROLE_WEIGHTS: Record<PaintLayer, (u: number, I: number, rhythmic: number) 
   dry: (u, _I, r) => [['deep', 'mid', 'accent', 'charcoal'], [1.2 + 2 * u, 1.4 - u * 0.6, 1, 0.1 + 0.7 * r * u]],
   mark: () => [['charcoal', 'deep'], [3, 1]],
   glaze: () => [['light', 'accent', 'earth'], [1, 0.6, 0.6]],
+  dots: (u) => [['mid', 'light', 'accent', 'deep', 'earth'], [2, 1.5, 1.2, 0.6 + 1.6 * u, 0.8]],
+  ink: () => [['charcoal', 'deep'], [3, 1]],
+  field: () => [['accent', 'deep', 'mid'], [1, 1, 1]],
+  slash: (u) => [['mid', 'light', 'accent', 'deep'], [2, 0.6 + u, 1.2, 1]],
+  drip: () => [['mid', 'accent', 'light'], [2.5, 1, 0.6]],
 };
+
+interface FieldRect {
+  cx: number;
+  cy: number;
+  w: number;
+  h: number;
+  role: ColorRole;
+}
+
+/** Campos de cor: 2–3 retângulos empilhados com margens, à maneira dos campos de cor. */
+function fieldLayout(seed: number, fp: string): FieldRect[] {
+  const r = createRng(mixSeed('campos', seed, fp));
+  const n = r.chance(0.55) ? 3 : 2;
+  const mx = r.range(0.07, 0.11);
+  const my = r.range(0.06, 0.09);
+  const gap = r.range(0.025, 0.045);
+  const weights = Array.from({ length: n }, () => r.range(0.6, 1.4));
+  const total = weights.reduce((x, y) => x + y, 0);
+  const avail = 1 - 2 * my - gap * (n - 1);
+  const roles: ColorRole[] = r.chance(0.5) ? ['accent', 'deep', 'mid'] : ['deep', 'accent', 'earth'];
+  let y = my;
+  return weights.map((w, i) => {
+    const h = (avail * w) / total;
+    const rect = { cx: 0.5 + r.range(-0.01, 0.01), cy: y + h / 2, w: 1 - 2 * mx + r.range(-0.02, 0.02), h, role: roles[i % roles.length] };
+    y += h + gap;
+    return rect;
+  });
+}
+
+/** Rarefaz os gatilhos não fixos para estilos com poucos gestos (mantém os mais fortes). */
+function thin(triggers: Trigger[], perSecond: number, span: number): Trigger[] {
+  const free = triggers.filter((t) => !t.forced);
+  const keep = Math.max(4, Math.round(span * perSecond));
+  if (free.length <= keep) return triggers;
+  const chosen = new Set(
+    free
+      .map((t, i) => ({ t, i }))
+      .sort((a, b) => b.t.strength - a.t.strength || a.i - b.i)
+      .slice(0, keep)
+      .map((x) => x.t),
+  );
+  return triggers.filter((t) => t.forced || chosen.has(t));
+}
 
 export function buildPaintingPlan(a: AudioAnalysis, opts: PlanOptions): PaintingPlan {
   const rng = createRng(mixSeed('composicao', analysisFingerprint(a), opts.seed));
   const atm = combineAtmospheres(opts.lyrics?.atmosphere, moodAtmosphere(opts.mood));
-  const scheme = resolveScheme(a, opts.scheme ?? 'auto');
+  const style = resolveStyle(a, opts.style ?? 'auto');
+  const scheme = resolveScheme(a, opts.scheme ?? 'auto', style);
   const gesture = opts.gesture ?? 'maos';
   const palettes = buildPalettes(a, atm, scheme);
   const rhythmic = clamp(a.stats.onsetRate / 4) * (0.35 + 0.65 * a.tempo.confidence);
@@ -200,12 +289,18 @@ export function buildPaintingPlan(a: AudioAnalysis, opts: PlanOptions): Painting
     triggers.push({ t: Math.max(start, end - 0.5), strength: 0.9, source: 'fecho', forced: 'mark' });
   }
   triggers.sort((x, y) => x.t - y.t);
+  // gestos fixos traduzidos para o estilo
+  let fk = 0;
+  for (const tr of triggers) if (tr.forced) tr.forced = mapLayer(style, tr.forced, fk++);
+  const spanAll = Math.max(1, end - start);
+  const finalTriggers = style === 'caligrafico' ? thin(triggers, 0.45, spanAll) : style === 'campos' ? thin(triggers, 0.9, spanAll) : triggers;
+  const fields = style === 'campos' ? fieldLayout(opts.seed, analysisFingerprint(a)) : [];
 
   const events: PaintEvent[] = [];
   const glazeGain = 1 + atm.energy * 0.25 + Math.max(0, -atm.valence) * 0.2;
   const span = Math.max(0.001, end - start);
 
-  for (const tr of triggers) {
+  for (const tr of finalTriggers) {
     const u = clamp((tr.t - start) / span);
     const I = sampleCurve(a.intensity, hop, tr.t);
     const s = tr.strength;
@@ -221,16 +316,29 @@ export function buildPaintingPlan(a: AudioAnalysis, opts: PlanOptions): Painting
         s > 0.6 ? s * rhythmic * 0.3 + u * 0.06 : u * 0.02,
         0.035,
       ];
-      layer = rng.weighted<PaintLayer>(['ground', 'wash', 'dry', 'mark', 'glaze'], w);
+      if (style === 'abstrato') layer = rng.weighted<PaintLayer>(['ground', 'wash', 'dry', 'mark', 'glaze'], w);
+      else if (style === 'pontilhismo') layer = rng.weighted<PaintLayer>(['ground', 'dots', 'glaze'], [u < 0.15 ? 0.6 : 0, 3, 0.05]);
+      else if (style === 'caligrafico') layer = rng.weighted<PaintLayer>(['ink', 'mark', 'wash'], [3, 0.6 * s, 0.5 * (1 - s)]);
+      else if (style === 'campos') layer = rng.weighted<PaintLayer>(['field', 'glaze', 'ground'], [4, 0.3, Math.max(0, 0.4 * (1 - u * 4))]);
+      else layer = rng.weighted<PaintLayer>(['ground', 'slash', 'drip', 'mark', 'dry'], [u < 0.22 ? 2.5 * (1 - u / 0.22) : 0, 2.2 * s + 0.6, s > 0.75 ? s : 0.1, 0.5, 0.6]);
     }
     const [roles, rw] = ROLE_WEIGHTS[layer](u, I, rhythmic);
     const pickedRole = rng.weighted(roles, rw);
-    const role = tr.role ?? pickedRole;
+    let role = tr.role ?? pickedRole;
+    // papéis próprios dos estilos
+    if (style === 'pesado' && layer === 'ground') role = rng.chance(0.7) ? 'charcoal' : 'deep';
+    if (style === 'pesado' && layer === 'mark') role = 'light';
+    if (style === 'caligrafico' && layer === 'wash') role = 'light';
+    if (style === 'caligrafico' && (layer === 'ink' || layer === 'mark')) role = tr.role === 'light' ? 'deep' : role === 'light' || role === 'accent' || role === 'mid' ? 'charcoal' : role;
+    const fieldIdx = layer === 'field' && fields.length ? rng.weighted(fields.map((_, i) => i), fields.map((f) => f.h)) : -1;
+    if (fieldIdx >= 0) role = fields[fieldIdx].role;
 
     // no acabamento os acentos concentram-se no foco principal
     const focus = composition.foci[tr.source === 'acabamento' ? 0 : (composition.sectionFocus[sec] ?? 0)];
-    const spreadBase = (0.11 + 0.2 * section.energy + (layer === 'ground' || layer === 'glaze' ? 0.12 : 0)) * (tr.source === 'acabamento' ? 0.7 : 1);
-    let angle = composition.flowAngle + rng.gauss() * (layer === 'mark' ? 0.55 : layer === 'ground' ? 0.12 : 0.28);
+    const styleSpread = style === 'pontilhismo' ? 1.3 : style === 'caligrafico' ? 0.75 : 1;
+    const spreadBase = (0.11 + 0.2 * section.energy + (layer === 'ground' || layer === 'glaze' ? 0.12 : 0)) * (tr.source === 'acabamento' ? 0.7 : 1) * styleSpread;
+    let angle = composition.flowAngle + rng.gauss() * (layer === 'mark' ? 0.55 : layer === 'ground' ? 0.12 : style === 'caligrafico' ? 0.6 : 0.28);
+    if (layer === 'slash') angle = composition.flowAngle + (rng.chance(0.5) ? 0.85 : -0.75) + rng.gauss() * 0.2;
     if (layer === 'dry' && rng.chance(0.25)) angle += Math.PI;
 
     let len = 0;
@@ -275,7 +383,51 @@ export function buildPaintingPlan(a: AudioAnalysis, opts: PlanOptions): Painting
         dur = rng.range(1.2, 1.8) * SLOW;
         opacity = rng.range(0.05, 0.09) * glazeGain;
         break;
+      case 'dots':
+        len = rng.range(0.12, 0.3) * (0.6 + 0.7 * I) * (tr.source === 'secção' ? 1.5 : 1);
+        wid = rng.range(0.07, 0.16) * (0.7 + 0.5 * I);
+        dur = rng.range(0.8, 1.6) * SLOW * 0.8;
+        opacity = rng.range(0.75, 0.95);
+        bristles = Math.round(70 + 150 * I + 60 * s);
+        dryness = clamp(rng.range(0.2, 0.6) + 0.4 * I);
+        break;
+      case 'ink':
+        len = rng.range(0.25, 0.65);
+        wid = rng.range(0.025, 0.07) * (0.7 + 0.6 * s);
+        dur = rng.range(0.9, 1.8) * SLOW * 0.7;
+        opacity = rng.range(0.85, 0.95);
+        bristles = rng.int(26, 44);
+        dryness = rng.range(0.45, 0.9);
+        break;
+      case 'field':
+        dur = rng.range(1.6, 2.8) * SLOW * 0.8;
+        opacity = rng.range(0.06, 0.12) * (tr.source === 'acabamento' ? 1.5 : 1);
+        break;
+      case 'slash':
+        len = rng.range(0.12, 0.32) * (0.6 + 0.5 * s + 0.3 * I);
+        wid = rng.range(0.03, 0.075) * (0.7 + 0.5 * I);
+        dur = rng.range(0.3, 0.6) * SLOW * 0.6;
+        opacity = rng.range(0.85, 0.98);
+        break;
+      case 'drip':
+        len = rng.range(0.12, 0.35);
+        wid = rng.range(0.01, 0.03);
+        dur = rng.range(2, 3.5);
+        opacity = 0.92;
+        bristles = rng.int(1, 4);
+        break;
     }
+    if (style === 'pesado' && layer === 'ground') {
+      // fundo escuro largo, para os golpes de espátula contrastarem
+      len = rng.range(0.8, 1.2);
+      wid = rng.range(0.32, 0.5);
+      opacity = rng.range(0.4, 0.6);
+    }
+    if (style === 'pesado' && layer === 'mark') {
+      len *= 1.4;
+      opacity = rng.range(0.6, 0.85);
+    }
+    if (style === 'caligrafico' && layer === 'wash') opacity = rng.range(0.08, 0.15);
     // posição: amostra anisotrópica em torno do foco, afastada do espaço negativo
     let cx = focus.x;
     let cy = focus.y;
@@ -288,13 +440,23 @@ export function buildPaintingPlan(a: AudioAnalysis, opts: PlanOptions): Painting
       const rr = composition.negative.r * (layer === 'glaze' ? 0.6 : 1);
       if (d >= rr || rng.chance(0.18 * (d / rr) ** 3)) break;
     }
-    const x = cx - (Math.cos(angle) * len * 0.5) / ASPECT;
-    const y = cy - Math.sin(angle) * len * 0.5;
+    let x = cx - (Math.cos(angle) * len * 0.5) / ASPECT;
+    let y = cy - Math.sin(angle) * len * 0.5;
+    if (fieldIdx >= 0) {
+      // campo: centro e dimensões do retângulo (largura em fração da largura, altura em fração da altura)
+      const f = fields[fieldIdx];
+      x = f.cx + rng.range(-0.006, 0.006);
+      y = f.cy + rng.range(-0.006, 0.006);
+      len = f.w * rng.range(0.97, 1.01);
+      wid = f.h * rng.range(0.95, 1.02);
+      angle = 0;
+    }
     const curve = rng.range(-0.45, 0.45);
     const seed = rng.uint();
     if (tr.t + dur > end) dur = Math.max(0.04, end - tr.t);
     // o valor e o contraste crescem ao longo da faixa: o quadro só fica resolvido no fim
-    if (layer === 'wash' || layer === 'dry' || layer === 'mark') opacity *= lerp(0.45, 1.05, u);
+    if (layer === 'wash' || layer === 'dry' || layer === 'mark' || layer === 'dots' || layer === 'field' || layer === 'slash' || layer === 'drip') opacity *= lerp(0.45, 1.05, u);
+    else if (layer === 'ink') opacity *= lerp(0.75, 1, u);
     events.push({
       id: events.length,
       t: tr.t,
@@ -329,6 +491,7 @@ export function buildPaintingPlan(a: AudioAnalysis, opts: PlanOptions): Painting
     palettes,
     scheme,
     gesture,
+    style,
     paperSeed: mixSeed('papel', opts.seed),
     events,
     influences: {
@@ -339,7 +502,8 @@ export function buildPaintingPlan(a: AudioAnalysis, opts: PlanOptions): Painting
             'A intensidade define a escala e a densidade de cada gesto.',
             `Conteúdo tonal (${key}, confiança ${Math.round(a.key.confidence * 100)}%) orienta a matiz${a.key.confidence < 0.35 ? ' — baixa confiança, paleta mais neutra' : ''}.`,
             `${a.sections.length} ${a.sections.length === 1 ? 'secção' : 'secções'}: cada mudança desloca o foco da composição.`,
-            `Paleta ${scheme === 'pb' ? 'a preto e branco' : scheme === 'multicor' ? 'multicor' : 'harmónica'}${opts.scheme === 'auto' || !opts.scheme ? ' (escolha automática)' : ''}.`,
+            `Estilo ${STYLE_INFO[style].label.toLowerCase()} (${STYLE_INFO[style].description})${opts.style === 'auto' || !opts.style ? ', escolhido pela análise da faixa' : ''}.`,
+            `Paleta ${scheme === 'pb' ? 'a preto e branco' : scheme === 'multicor' ? 'multicor' : scheme === 'sombria' ? 'sombria' : 'harmónica'}${opts.scheme === 'auto' || !opts.scheme ? ' (escolha automática)' : ''}.`,
             `Os últimos ${Math.round(FINALE * 100)}% da faixa estão reservados ao acabamento: o quadro só se revela no fim.`,
           ],
       lyrics: opts.lyrics?.provided

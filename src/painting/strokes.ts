@@ -125,7 +125,33 @@ interface BristleGeom {
   normals: Pt[];
   bristles: { offset: number[]; on: Uint8Array; width: number; alpha: number; dl: number; from: number; to: number }[];
 }
-export type Geometry = WashGeom | BristleGeom;
+interface DotsGeom {
+  kind: 'dots';
+  dots: { x: number; y: number; r: number; rot: number; ecc: number; c: HSL; a: number; u: number }[];
+}
+interface FieldGeom {
+  kind: 'field';
+  layers: Pt[][];
+  x0: number;
+  x1: number;
+  y0: number;
+  y1: number;
+  streaks: { y: number; x0: number; x1: number; w: number; a: number }[];
+}
+interface SlashGeom {
+  kind: 'slash';
+  line: Pt[];
+  poly: Pt[];
+  ridgeLight: Pt[];
+  ridgeDark: Pt[];
+  streaks: { pts: Pt[]; dl: number; a: number; w: number }[];
+  halfWidth: number;
+}
+interface DripGeom {
+  kind: 'drip';
+  drips: { pts: Pt[]; w: number; blob: number }[];
+}
+export type Geometry = WashGeom | BristleGeom | DotsGeom | FieldGeom | SlashGeom | DripGeom;
 
 function centerline(ev: PaintEvent, n: number): Pt[] {
   const sx = ev.x * W;
@@ -296,9 +322,168 @@ function buildFingers(ev: PaintEvent): BristleGeom {
   return { kind: 'bristle', line, normals, bristles };
 }
 
+const shift = (c: HSL, dh: number, ds: number, dl: number): HSL => ({
+  h: (((c.h + dh) % 360) + 360) % 360,
+  s: Math.max(0, Math.min(100, c.s + ds)),
+  l: Math.max(3, Math.min(97, c.l + dl)),
+});
+
+function pointOn(line: Pt[], u: number): { p: Pt; n: Pt } {
+  const f = u * (line.length - 1);
+  const i = Math.min(line.length - 2, Math.floor(f));
+  const t = f - i;
+  const a = line[i];
+  const b = line[i + 1];
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const len = Math.hypot(dx, dy) || 1;
+  return { p: { x: a.x + dx * t, y: a.y + dy * t }, n: { x: -dy / len, y: dx / len } };
+}
+
+/** Pontilhismo: pontos justapostos; vizinhos e complementares misturam-se no olhar. */
+function buildDots(ev: PaintEvent): DotsGeom {
+  const rng = createRng(ev.seed);
+  const line = centerline(ev, 20);
+  const halfW = (ev.width * H) / 2;
+  const n = Math.max(8, ev.bristles);
+  const base = H * 0.0042 * (0.6 + ev.dryness * 1.6);
+  const dots: DotsGeom['dots'] = [];
+  for (let i = 0; i < n; i++) {
+    const u = rng.next();
+    const { p, n: nn } = pointOn(line, u);
+    const off = rng.gauss() * halfW * 0.55;
+    const kind = rng.next();
+    const c = kind < 0.78 ? shift(ev.color, rng.range(-12, 12), rng.range(-8, 8), rng.range(-9, 9)) : kind < 0.9 ? shift(ev.color, rng.range(150, 210), -18, 6) : shift(ev.color, rng.range(-20, 20), -35, 26);
+    dots.push({ x: p.x + nn.x * off + rng.gauss() * 2, y: p.y + nn.y * off + rng.gauss() * 2, r: base * rng.range(0.7, 1.35), rot: rng.range(0, Math.PI), ecc: rng.range(0.7, 1), c, a: rng.range(0.7, 1), u });
+  }
+  dots.sort((a, b) => a.u - b.u);
+  return { kind: 'dots', dots };
+}
+
+/** Caligrafia (sumi-e): pincel carregado que estreita e se abre em «branco voador» no fim. */
+function buildInk(ev: PaintEvent): BristleGeom {
+  const rng = createRng(ev.seed);
+  const n = 60;
+  const line = centerline(ev, n);
+  const normals = normalsOf(line);
+  const halfW = (ev.width * H) / 2;
+  const count = Math.max(18, ev.bristles);
+  const bristles = [] as BristleGeom['bristles'];
+  const pressure = (u: number) => (u < 0.07 ? 0.55 + (0.45 * u) / 0.07 : 1 - 0.6 * Math.pow((u - 0.07) / 0.93, 1.3));
+  for (let b = 0; b < count; b++) {
+    const base = ((b + rng.next()) / count) * 2 - 1;
+    const ph = rng.range(0, Math.PI * 2);
+    const offset: number[] = [];
+    const on = new Uint8Array(n + 1);
+    let noise = rng.next();
+    for (let i = 0; i <= n; i++) {
+      const u = i / n;
+      offset.push((base * pressure(u) + Math.sin(u * 3 + ph) * 0.03) * halfW);
+      noise = noise * 0.65 + rng.next() * 0.35;
+      on[i] = noise > 0.02 + ev.dryness * Math.pow(u, 2) * 1.05 + Math.abs(base) * 0.25 * u ? 1 : 0;
+    }
+    bristles.push({ offset, on, width: ((2 * halfW) / count) * rng.range(1.8, 3), alpha: rng.range(0.65, 1), dl: rng.range(-5, 5), from: 0, to: 1 - rng.next() * 0.18 * ev.dryness });
+  }
+  return { kind: 'bristle', line, normals, bristles };
+}
+
+/** Campo de cor: retângulo de bordos suaves e irregulares, pintado em veladuras sucessivas. */
+function buildField(ev: PaintEvent): FieldGeom {
+  const rng = createRng(ev.seed);
+  const cx = ev.x * W;
+  const cy = ev.y * H;
+  const hw = (ev.length * W) / 2;
+  const hh = (ev.width * H) / 2;
+  const K = 6;
+  const feather = Math.min(hw, hh) * 0.05;
+  const layers: Pt[][] = [];
+  for (let k = 0; k < K; k++) {
+    const ix = hw - k * feather + rng.gauss() * feather * 0.4;
+    const iy = hh - k * feather + rng.gauss() * feather * 0.4;
+    const pts: Pt[] = [];
+    const side = (x0: number, y0: number, x1: number, y1: number) => {
+      for (let i = 0; i < 10; i++) pts.push({ x: x0 + ((x1 - x0) * i) / 10, y: y0 + ((y1 - y0) * i) / 10 });
+    };
+    side(cx - ix, cy - iy, cx + ix, cy - iy);
+    side(cx + ix, cy - iy, cx + ix, cy + iy);
+    side(cx + ix, cy + iy, cx - ix, cy + iy);
+    side(cx - ix, cy + iy, cx - ix, cy - iy);
+    layers.push(deform(pts, 1, feather * 0.6, rng));
+  }
+  const streaks = Array.from({ length: rng.int(5, 10) }, () => ({ y: cy + rng.range(-hh, hh) * 0.9, x0: cx - hw * rng.range(0.7, 1), x1: cx + hw * rng.range(0.6, 1), w: rng.range(2, 7), a: rng.range(0.15, 0.4) }));
+  return { kind: 'field', layers, x0: cx - hw - feather, x1: cx + hw + feather, y0: cy - hh - feather * 2, y1: cy + hh + feather * 2, streaks };
+}
+
+/** Espátula: faixa reta de tinta espessa, bordos vivos, crista de luz e raspagens. */
+function buildSlash(ev: PaintEvent): SlashGeom {
+  const rng = createRng(ev.seed);
+  const line = centerline({ ...ev, curve: ev.curve * 0.25 }, 16);
+  const normals = normalsOf(line);
+  const hw = (ev.width * H) / 2;
+  const left: Pt[] = [];
+  const right: Pt[] = [];
+  line.forEach((p, i) => {
+    const u = i / (line.length - 1);
+    const w = hw * (0.75 + 0.35 * u) * (1 + rng.gauss() * 0.05);
+    left.push({ x: p.x + normals[i].x * w, y: p.y + normals[i].y * w });
+    right.push({ x: p.x - normals[i].x * w * 0.9, y: p.y - normals[i].y * w * 0.9 });
+  });
+  const poly = deform([...left, ...right.slice().reverse()], 2, hw * 0.06, rng);
+  const streaks = Array.from({ length: rng.int(8, 16) }, () => {
+    const off = rng.range(-0.9, 0.9);
+    const u0 = rng.range(0, 0.4);
+    const u1 = rng.range(0.6, 1);
+    const pts: Pt[] = [];
+    for (let i = 0; i <= 12; i++) {
+      const { p, n } = pointOn(line, u0 + ((u1 - u0) * i) / 12);
+      pts.push({ x: p.x + n.x * off * hw, y: p.y + n.y * off * hw });
+    }
+    return { pts, dl: rng.chance(0.5) ? rng.range(10, 22) : rng.range(-18, -8), a: rng.range(0.25, 0.6), w: rng.range(1, 3.5) };
+  });
+  return { kind: 'slash', line, poly, ridgeLight: left, ridgeDark: right, streaks, halfWidth: hw };
+}
+
+/** Escorridos: a tinta cai pela tela e abranda, terminando numa gota. */
+function buildDrips(ev: PaintEvent): DripGeom {
+  const rng = createRng(ev.seed);
+  const sx = ev.x * W + (Math.cos(ev.angle) * ev.length * H) / 2;
+  const sy = ev.y * H + (Math.sin(ev.angle) * ev.length * H) / 2;
+  const count = Math.max(1, Math.min(5, ev.bristles));
+  const drips: DripGeom['drips'] = [];
+  for (let k = 0; k < count; k++) {
+    const x0 = sx + rng.gauss() * ev.width * H * 0.6;
+    const y0 = sy + rng.gauss() * 6;
+    const len = ev.length * H * rng.range(0.35, 1);
+    const pts: Pt[] = [];
+    let x = x0;
+    for (let y = 0; y <= len; y += 6) {
+      x += rng.gauss() * 0.6;
+      pts.push({ x, y: y0 + y });
+    }
+    drips.push({ pts, w: rng.range(2.5, 7), blob: rng.range(5, 12) });
+  }
+  return { kind: 'drip', drips };
+}
+
 export function buildGeometry(ev: PaintEvent, gesture: Gesture = 'pincel'): Geometry {
-  if (ev.layer === 'dry') return gesture === 'maos' ? buildFingers(ev) : buildBristles(ev);
-  return ev.layer === 'mark' ? buildBristles(ev) : buildWash(ev);
+  switch (ev.layer) {
+    case 'dry':
+      return gesture === 'maos' ? buildFingers(ev) : buildBristles(ev);
+    case 'mark':
+      return buildBristles(ev);
+    case 'dots':
+      return buildDots(ev);
+    case 'ink':
+      return buildInk(ev);
+    case 'field':
+      return buildField(ev);
+    case 'slash':
+      return buildSlash(ev);
+    case 'drip':
+      return buildDrips(ev);
+    default:
+      return buildWash(ev);
+  }
 }
 
 /* ------------------------------------------------------------------ */
@@ -405,9 +590,122 @@ function drawBristles(ctx: Ctx2D, ev: PaintEvent, g: BristleGeom, progress: numb
   ctx.restore();
 }
 
+function drawDots(ctx: Ctx2D, ev: PaintEvent, g: DotsGeom, p: number) {
+  ctx.save();
+  ctx.globalCompositeOperation = 'source-over';
+  for (const d of g.dots) {
+    if (d.u > p) break;
+    ctx.fillStyle = hslString(d.c, ev.opacity * d.a);
+    ctx.beginPath();
+    ctx.ellipse(d.x, d.y, d.r, d.r * d.ecc, d.rot, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+function drawField(ctx: Ctx2D, ev: PaintEvent, g: FieldGeom, p: number) {
+  ctx.save();
+  // o pincel largo atravessa o campo da esquerda para a direita
+  if (p < 1) {
+    ctx.beginPath();
+    ctx.rect(g.x0, g.y0, (g.x1 - g.x0) * p, g.y1 - g.y0);
+    ctx.clip();
+  }
+  ctx.globalCompositeOperation = 'multiply';
+  ctx.fillStyle = hslString(ev.color, (ev.opacity * 1.7) / g.layers.length);
+  for (const layer of g.layers) {
+    pathPoly(ctx, layer);
+    ctx.fill();
+  }
+  ctx.lineCap = 'round';
+  for (const s of g.streaks) {
+    ctx.strokeStyle = hslString(darker(ev.color, -6), ev.opacity * s.a);
+    ctx.lineWidth = s.w;
+    ctx.beginPath();
+    ctx.moveTo(s.x0, s.y);
+    ctx.lineTo(s.x1, s.y + 1.5);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function polyline(ctx: Ctx2D, pts: Pt[]) {
+  ctx.beginPath();
+  ctx.moveTo(pts[0].x, pts[0].y);
+  for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
+}
+
+function drawSlash(ctx: Ctx2D, ev: PaintEvent, g: SlashGeom, p: number) {
+  ctx.save();
+  if (p < 1) clipProgress(ctx, g.line, p, g.halfWidth * 2.4);
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.fillStyle = hslString(ev.color, ev.opacity);
+  pathPoly(ctx, g.poly);
+  ctx.fill();
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  for (const s of g.streaks) {
+    ctx.strokeStyle = hslString(darker(ev.color, s.dl), ev.opacity * s.a);
+    ctx.lineWidth = s.w;
+    polyline(ctx, s.pts);
+    ctx.stroke();
+  }
+  // crista de tinta acumulada num bordo e sombra no outro
+  ctx.strokeStyle = hslString(darker(ev.color, 24), ev.opacity * 0.55);
+  ctx.lineWidth = 2.2;
+  polyline(ctx, g.ridgeLight);
+  ctx.stroke();
+  ctx.strokeStyle = hslString(darker(ev.color, -22), ev.opacity * 0.6);
+  ctx.lineWidth = 2.6;
+  polyline(ctx, g.ridgeDark);
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawDrips(ctx: Ctx2D, ev: PaintEvent, g: DripGeom, p: number) {
+  ctx.save();
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.lineCap = 'round';
+  const grow = 1 - Math.pow(1 - p, 2.2);
+  for (const d of g.drips) {
+    const n = Math.max(2, Math.round(d.pts.length * grow));
+    const pts = d.pts.slice(0, n);
+    ctx.fillStyle = hslString(ev.color, ev.opacity);
+    ctx.beginPath();
+    ctx.ellipse(pts[0].x, pts[0].y, d.blob, d.blob * 0.8, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = hslString(ev.color, ev.opacity);
+    ctx.lineWidth = d.w;
+    polyline(ctx, pts);
+    ctx.stroke();
+    const tip = pts[pts.length - 1];
+    ctx.beginPath();
+    ctx.ellipse(tip.x, tip.y + d.w * 0.3, d.w * 0.85, d.w * 1.05, 0, 0, Math.PI * 2);
+    ctx.fill();
+    // brilho húmido
+    ctx.strokeStyle = hslString(darker(ev.color, 28), ev.opacity * 0.35);
+    ctx.lineWidth = Math.max(0.8, d.w * 0.25);
+    polyline(ctx, pts.map((q) => ({ x: q.x - d.w * 0.22, y: q.y })));
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
 export function drawEvent(ctx: Ctx2D, ev: PaintEvent, geom: Geometry, progress: number) {
   if (progress <= 0) return;
   const p = Math.min(1, progress);
-  if (geom.kind === 'wash') drawWash(ctx, ev, geom, p);
-  else drawBristles(ctx, ev, geom, p);
+  switch (geom.kind) {
+    case 'wash':
+      return drawWash(ctx, ev, geom, p);
+    case 'bristle':
+      return drawBristles(ctx, ev, geom, p);
+    case 'dots':
+      return drawDots(ctx, ev, geom, p);
+    case 'field':
+      return drawField(ctx, ev, geom, p);
+    case 'slash':
+      return drawSlash(ctx, ev, geom, p);
+    case 'drip':
+      return drawDrips(ctx, ev, geom, p);
+  }
 }

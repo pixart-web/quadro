@@ -14,7 +14,7 @@ npm install
 npm run dev        # http://localhost:5173
 npm run build      # verificação de tipos + build de produção em dist/
 npm run preview    # serve o build
-npm test           # 22 testes (Vitest)
+npm test           # 27 testes (Vitest)
 npm run samples    # regenera as amostras em public/samples (opcional; já incluídas)
 ```
 
@@ -32,7 +32,8 @@ npm run samples    # regenera as amostras em public/samples (opcional; já inclu
 - **Análise de áudio** (`src/analysis`, Web Worker): curva de intensidade, brilho espectral, fluxo espectral relativo (resistente a vibrato e batimentos de pads), onsets afinados no domínio do tempo, andamento por autocorrelação com confiança e andamentos locais (deteção de mudanças), batidas por programação dinâmica, croma com FFT longa → tonalidade com confiança, secções por novidade em xadrez, silêncios. A análise corre num worker que é terminado ao cancelar ou trocar de ficheiro.
 - **Interpretação** (`src/interpret`): léxico local e visível (PT/EN). A letra e a descrição só alteram temperatura, luminosidade e saturação; a interface mostra as palavras reconhecidas e separa *sinais do áudio*, *letra fornecida* e *ambiente escolhido*. Não há transcrição automática nesta versão.
 - **Plano de pintura** (`src/painting/plan.ts`): composição global (direção, focos, espaço negativo, ordem de camadas) separada da execução; cronologia determinística de gestos em coordenadas normalizadas — onsets marcam entradas, intensidade define escala/densidade, tonalidade orienta a paleta de pigmentos, secções deslocam o foco. Silêncio não gera gestos; o último gesto termina na última nota.
-- **Gesto e paleta** (painel «Pintura»): *Dedos* (predefinido) pinta com sulcos de 3–4 dedos, sem pincel; *Pincel* usa pinceladas de cerdas. Paletas: *Automática* (escolhida pela análise — pouco tonal → preto e branco; enérgica e rítmica → multicor; caso contrário → harmónica), *Harmónica*, *Preto e branco* e *Multicor*. A paleta e a letra nunca alteram a composição.
+- **Estilos** (painel «Pintura»): *Abstrato* (veladuras, pincel seco/dedos, carvão), *Pontilhismo* (grupos de pontos justapostos que entram nas batidas, com mistura ótica de vizinhos e complementares), *Caligráfico* (poucos traços de tinta com branco voador e muito vazio), *Campos de cor* (2–3 campos horizontais construídos por veladuras) e *Pesado* para rock, metal e gótico (fundo escuro, golpes de espátula, escorridos e esgrafito). *Automático* escolhe a partir da análise: intenso e distorcido (brilho e planura espectral altos) → pesado; batida clara → pontilhismo; quase sem ataques e dinâmica estável → campos de cor; melodia esparsa → caligráfico; resto → abstrato. Todos partilham a mesma sincronização, composição e revelação no fim.
+- **Gesto e paleta**: *Dedos* (predefinido) pinta com sulcos de 3–4 dedos, sem pincel; *Pincel* usa pinceladas de cerdas. Paletas: *Automática* (escolhida pela análise — pouco tonal → preto e branco; enérgica e rítmica → multicor; caso contrário → harmónica), *Harmónica*, *Preto e branco*, *Multicor* e *Sombria* (negro, vermelho-sangue, osso, ferrugem). A automática usa sombria no estilo pesado e preto e branco no caligráfico. A paleta e a letra nunca alteram a composição.
 - **Ritmo e revelação**: os gestos são ~2,2× mais lentos (`SLOW` em `plan.ts`) e menos numerosos; o valor e o contraste crescem ao longo da faixa e os últimos 15% (`FINALE`) estão reservados a acentos de acabamento no foco principal, alinhados com os ataques. O quadro só coincide com o resultado final na última nota.
 - **Desenho** (`src/painting/strokes.ts`, `painter.ts`): papel, veladuras, pincel seco e carvão gerados em código (Canvas 2D). O tempo vem sempre da posição do áudio (`AudioContext.currentTime`, compensando a latência de saída), nunca do relógio de animação. Recuar restaura pontos intermédios e repinta até ao instante pedido.
 - **Fotografia → Música** (`src/photo`, `src/compose`): luminosidade, contraste, temperatura, histograma de matiz, textura, densidade/distribuição/orientação de bordas → regras explícitas (andamento, registo, dinâmica, densidade, escala, instrumentação), mostradas na interface com a sua razão. Forma: motivo → desenvolvimento (sequência, inversão, diminuição, fragmentação, respiração) → regresso → encerramento, 20–40 s. Síntese com OfflineAudioContext (timbres e reverberação gerados em código).
@@ -44,6 +45,7 @@ Teclado: espaço (reproduzir/pausar), ← → (±5 s), Home (reiniciar), M (sile
 
 - `mare-lenta.wav` — instrumental calmo, sem batida (Ré maior)
 - `pulso-urbano.wav` — batida marcada, pausa sem batida e mudança de andamento 112 → 128 BPM
+- `ferro.wav` — guitarras distorcidas, bombo duplo, 144 BPM (estilo pesado)
 - `sincronia.wav` + `sincronia.json` — 44 cliques em tempos conhecidos (a cada 0,5 s a partir de 1 s)
 - `silencio.wav` — faixa silenciosa
 - `costa-entardecer.png`, `cidade-noite.png`, `nevoeiro-serra.png` — fotografias sintéticas
