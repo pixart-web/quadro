@@ -301,25 +301,6 @@ export function buildGeometry(ev: PaintEvent, gesture: Gesture = 'pincel'): Geom
   return ev.layer === 'mark' ? buildBristles(ev) : buildWash(ev);
 }
 
-/** Ponto e direção do gesto no progresso p (0..1), em coordenadas base — usado pela mão. */
-export function strokePoint(ev: PaintEvent, p: number): { x: number; y: number; angle: number } {
-  const sx = ev.x * W;
-  const sy = ev.y * H;
-  const L = ev.length * H;
-  const dx = Math.cos(ev.angle);
-  const dy = Math.sin(ev.angle);
-  const ex = sx + dx * L;
-  const ey = sy + dy * L;
-  const cx = (sx + ex) / 2 - dy * ev.curve * L * 0.35;
-  const cy = (sy + ey) / 2 + dx * ev.curve * L * 0.35;
-  const t = Math.max(0, Math.min(1, p));
-  const x = (1 - t) * (1 - t) * sx + 2 * (1 - t) * t * cx + t * t * ex;
-  const y = (1 - t) * (1 - t) * sy + 2 * (1 - t) * t * cy + t * t * ey;
-  const tx = 2 * (1 - t) * (cx - sx) + 2 * t * (ex - cx);
-  const ty = 2 * (1 - t) * (cy - sy) + 2 * t * (ey - cy);
-  return { x, y, angle: Math.atan2(ty, tx) };
-}
-
 /* ------------------------------------------------------------------ */
 /* Desenho                                                             */
 /* ------------------------------------------------------------------ */

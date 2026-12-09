@@ -115,7 +115,7 @@ export interface TextReading {
 export type PaintMood = 'calmo' | 'luminoso' | 'melancolico' | 'intenso';
 /** Esquema de cor: automático (decidido pela música), harmónico, preto e branco ou multicor. */
 export type PaletteScheme = 'auto' | 'harmonica' | 'pb' | 'multicor';
-/** Forma de pintar: com as mãos (dedos, sem pincel) ou com pincel. */
+/** Forma de pintar: com os dedos (sulcos de 3–4 dedos) ou com pincel (cerdas). */
 export type Gesture = 'maos' | 'pincel';
 export type MusicMood = 'serena' | 'nostalgica' | 'inquietante';
 

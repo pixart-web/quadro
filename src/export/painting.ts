@@ -17,7 +17,6 @@ import {
 } from 'mediabunny';
 import { PAINT } from '../config';
 import { PaintingRenderer } from '../painting/painter';
-import { HandRig } from '../painting/hand3d';
 import type { PaintingPlan } from '../types';
 import { CancelledError } from '../analysis/pipeline';
 
@@ -109,9 +108,6 @@ export async function exportVideo(
   const ctx = canvas.getContext('2d', { alpha: false });
   if (!ctx) throw new Error('Canvas 2D indisponível.');
   const renderer = new PaintingRenderer(plan, w, h);
-  // mão 3D no vídeo (se WebGL estiver disponível)
-  const rig = plan.gesture === 'maos' ? await HandRig.create(w, h).catch(() => null) : null;
-  renderer.setHand(rig);
   const target = new BufferTarget();
   const output = new Output({
     format: support.container === 'webm' ? new WebMOutputFormat() : new Mp4OutputFormat({ fastStart: 'in-memory' }),
@@ -122,7 +118,6 @@ export async function exportVideo(
   output.addVideoTrack(videoSource, { frameRate: PAINT.videoFps });
   output.addAudioTrack(audioSource);
   const cleanup = () => {
-    rig?.dispose();
     renderer.dispose();
     canvas.width = canvas.height = 1;
   };
@@ -133,13 +128,12 @@ export async function exportVideo(
     await audioSource.add(encAudio);
     audioSource.close();
     const fps = PAINT.videoFps;
-    // cobre a faixa inteira e, se preciso, mais ~1,7 s para a mão sair e o último fotograma ficar igual ao PNG
-    const duration = plan.gesture === 'maos' ? Math.max(audio.duration, plan.endTime + 1.7) : audio.duration;
+    const duration = audio.duration;
     const frames = Math.ceil(duration * fps);
     for (let i = 0; i < frames; i++) {
       if (signal.aborted) throw new CancelledError();
       const t = i / fps;
-      renderer.renderAt(ctx, t, { hand: true });
+      renderer.renderAt(ctx, t);
       await videoSource.add(t, Math.min(1 / fps, duration - t));
       if (i % 10 === 0) {
         onProgress(i / frames);

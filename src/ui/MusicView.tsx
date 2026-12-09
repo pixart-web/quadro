@@ -8,7 +8,6 @@ import { detectVideoSupport, exportPng, exportVideo, type VideoSupport } from '.
 import { readText } from '../interpret/lexicon';
 import { PAINT_MOODS, PITCH_NAMES } from '../interpret/moods';
 import { PaintingRenderer } from '../painting/painter';
-import { HandRig } from '../painting/hand3d';
 import { buildPaintingPlan } from '../painting/plan';
 import { AUDIO_SAMPLES, SAMPLE_LYRICS, type AudioSample } from '../samples';
 import type { AudioAnalysis, Gesture, PaintingPlan, PaintMood, PaletteScheme, TextReading } from '../types';
@@ -64,28 +63,6 @@ export function MusicView({ active, registerImport }: { active: boolean; registe
   const rendererRef = useRef<PaintingRenderer | null>(null);
   const syncRef = useRef<SyncStats>({ samples: 0, meanMs: 0, maxMs: 0, frames: 0 });
   const seekGuard = useRef(0);
-  const handRef = useRef<HandRig | null>(null);
-
-  // carrega a mão 3D uma vez (modelo local, sem pedidos externos)
-  useEffect(() => {
-    let cancelled = false;
-    let rig: HandRig | null = null;
-    HandRig.create(PAINT.baseWidth, PAINT.baseHeight)
-      .then((r) => {
-        if (cancelled) return r?.dispose();
-        rig = r;
-        handRef.current = r;
-        rendererRef.current?.setHand(r);
-      })
-      .catch(() => {
-        /* sem WebGL: a pintura continua, sem a mão */
-      });
-    return () => {
-      cancelled = true;
-      rig?.dispose();
-      handRef.current = null;
-    };
-  }, []);
 
   // leitor criado após interação/primeiro uso (o AudioContext só arranca com gesto do utilizador)
   const ensurePlayer = useCallback(() => {
@@ -118,7 +95,6 @@ export function MusicView({ active, registerImport }: { active: boolean; registe
     const c = canvasRef.current;
     if (!c) return;
     rendererRef.current = new PaintingRenderer(plan, c.width, c.height);
-    rendererRef.current.setHand(handRef.current);
     syncRef.current = { samples: 0, meanMs: 0, maxMs: 0, frames: 0 };
   }, [plan]);
 
@@ -139,8 +115,7 @@ export function MusicView({ active, registerImport }: { active: boolean; registe
       const r = rendererRef.current;
       if (r && player) {
         const T = player.position;
-        // no fim da faixa a mão já saiu: o quadro completo fica à vista
-        const info = r.renderAt(ctx, T, { hand: player.state !== 'ended' && T < player.duration - 0.05 });
+        const info = r.renderAt(ctx, T);
         if (player.state === 'playing' && lastState === 'playing') {
           const s = syncRef.current;
           s.frames++;
@@ -378,7 +353,7 @@ export function MusicView({ active, registerImport }: { active: boolean; registe
             <div className="chips" role="radiogroup" aria-labelledby="gesture-label">
               {(
                 [
-                  ['maos', 'Mãos'],
+                  ['maos', 'Dedos'],
                   ['pincel', 'Pincel'],
                 ] as [Gesture, string][]
               ).map(([id, label]) => (

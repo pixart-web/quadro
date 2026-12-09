@@ -9,7 +9,6 @@
  */
 import { PAINT } from '../config';
 import type { PaintEvent, PaintingPlan } from '../types';
-import { drawHand3D, type HandRig } from './hand3d';
 import { buildGeometry, createCanvas, drawEvent, drawPaper, get2d, type Ctx2D, type Geometry } from './strokes';
 
 type AnyCanvas = HTMLCanvasElement | OffscreenCanvas;
@@ -34,12 +33,7 @@ export class PaintingRenderer {
   private readonly geomCache = new Map<number, Geometry>();
   private lastStartedIdx = -1;
   private disposed = false;
-  private hand: HandRig | null = null;
 
-  /** Mão 3D a desenhar por cima (opcional; não faz parte do quadro). */
-  setHand(rig: HandRig | null) {
-    this.hand = rig;
-  }
 
   constructor(plan: PaintingPlan, width: number, height: number) {
     this.plan = plan;
@@ -108,7 +102,7 @@ export class PaintingRenderer {
   }
 
   /** Desenha o estado do quadro no instante T (segundos de áudio) em `ctx`. */
-  renderAt(ctx: Ctx2D, T: number, opts: { hand?: boolean } = {}): RenderInfo {
+  renderAt(ctx: Ctx2D, T: number): RenderInfo {
     if (this.disposed) return { committed: 0, active: 0, started: [] };
     const target = this.targetPtr(T);
     if (target < this.ptr) {
@@ -137,7 +131,6 @@ export class PaintingRenderer {
       }
     }
     ctx.restore();
-    if (opts.hand) drawHand3D(this.hand, ctx, this.plan, T);
     return { committed: this.ptr, active, started };
   }
 
