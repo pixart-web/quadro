@@ -6,7 +6,7 @@ import { LIMITS, PAINT } from '../config';
 import { downloadBlob, safeFileName } from '../export/download';
 import { detectVideoSupport, exportPng, exportVideo, type VideoSupport } from '../export/painting';
 import { readText } from '../interpret/lexicon';
-import { PAINT_MOODS, PITCH_NAMES } from '../interpret/moods';
+import { MODE_NAMES, PAINT_MOODS, PITCH_NAMES, SCHEME_LABELS } from '../interpret/moods';
 import { PaintingRenderer } from '../painting/painter';
 import { buildPaintingPlan, STYLE_INFO } from '../painting/plan';
 import { AUDIO_SAMPLES, SAMPLE_LYRICS, type AudioSample } from '../samples';
@@ -33,7 +33,7 @@ interface SyncStats {
 
 declare global {
   interface Window {
-    __entretons?: Record<string, unknown>;
+    __tonebrush?: Record<string, unknown>;
   }
 }
 
@@ -145,8 +145,8 @@ export function MusicView({ active, registerImport }: { active: boolean; registe
 
   // utilitários de verificação (sincronização e reinício fiel), usados nos testes no navegador
   useEffect(() => {
-    window.__entretons = {
-      ...(window.__entretons ?? {}),
+    window.__tonebrush = {
+      ...(window.__tonebrush ?? {}),
       sync: () => ({ ...syncRef.current }),
       resetSync: () => (syncRef.current = { samples: 0, meanMs: 0, maxMs: 0, frames: 0 }),
       plan: () => plan,
@@ -236,7 +236,7 @@ export function MusicView({ active, registerImport }: { active: boolean; registe
       setMenuOpen(false);
       const isFile = source instanceof File;
       const name = isFile ? source.name.replace(/\.[^.]+$/, '') : source.title;
-      setTrack({ name, subtitle: isFile ? 'Ficheiro local' : 'Faixa de demonstração' });
+      setTrack({ name, subtitle: isFile ? 'Local file' : 'Demo track' });
       if (isFile) {
         const err = validateAudioFile(source);
         if (err) {
@@ -245,23 +245,23 @@ export function MusicView({ active, registerImport }: { active: boolean; registe
         }
       }
       try {
-        setStatus({ kind: 'loading', stage: 'A ler o ficheiro', progress: 0.02 });
+        setStatus({ kind: 'loading', stage: 'Reading the file', progress: 0.02 });
         const data = isFile ? await source.arrayBuffer() : await fetch(source.url, { signal: ac.signal }).then((r) => {
-          if (!r.ok) throw new Error('Não foi possível abrir a faixa de demonstração.');
+          if (!r.ok) throw new Error('Could not open the demo track.');
           return r.arrayBuffer();
         });
         if (ac.signal.aborted) throw new CancelledError();
-        setStatus({ kind: 'loading', stage: 'A descodificar o áudio', progress: 0.06 });
+        setStatus({ kind: 'loading', stage: 'Decoding the audio', progress: 0.06 });
         const buf = await decodeAudio(data, ac.signal);
-        setStatus({ kind: 'loading', stage: 'A analisar', progress: 0.1 });
+        setStatus({ kind: 'loading', stage: 'Analysing', progress: 0.1 });
         const result = await analyzeInWorker(buf, (v, stage) => setStatus({ kind: 'loading', stage, progress: 0.1 + v * 0.85 }), ac.signal);
         if (ac.signal.aborted) throw new CancelledError();
-        setStatus({ kind: 'loading', stage: 'A compor o plano de pintura', progress: 0.97 });
+        setStatus({ kind: 'loading', stage: 'Composing the painting plan', progress: 0.97 });
         p.load(buf);
         setBuffer(buf);
         setAnalysis(result);
         setStatus({ kind: 'ready' });
-        if (result.isSilent) setNotice({ text: 'A faixa é silenciosa: não há som para pintar, o quadro mantém-se em branco.' });
+        if (result.isSilent) setNotice({ text: 'The track is silent: there is no sound to paint, so the canvas stays blank.' });
       } catch (err) {
         if (err instanceof CancelledError || ac.signal.aborted) return;
         setStatus({ kind: 'error', message: err instanceof Error ? err.message : String(err) });
@@ -293,8 +293,8 @@ export function MusicView({ active, registerImport }: { active: boolean; registe
     setExporting({ kind: 'png', progress: 0 });
     try {
       const blob = await exportPng(plan);
-      downloadBlob(blob, `${safeFileName(track.name)}-quadro.png`);
-      setNotice({ text: `PNG exportado (${Math.round(PAINT.baseWidth * PAINT.pngScale)}×${Math.round(PAINT.baseHeight * PAINT.pngScale)} px, quadro final sem controlos).` });
+      downloadBlob(blob, `${safeFileName(track.name)}-painting.png`);
+      setNotice({ text: `PNG exported (${Math.round(PAINT.baseWidth * PAINT.pngScale)}×${Math.round(PAINT.baseHeight * PAINT.pngScale)} px, final painting without controls).` });
     } catch (err) {
       setNotice({ text: err instanceof Error ? err.message : String(err), error: true });
     } finally {
@@ -310,11 +310,11 @@ export function MusicView({ active, registerImport }: { active: boolean; registe
     setExporting({ kind: 'video', progress: 0 });
     try {
       const res = await exportVideo(plan, buffer, (v) => setExporting({ kind: 'video', progress: v }), ac.signal);
-      downloadBlob(res.blob, `${safeFileName(track.name)}-evolucao.${res.extension}`);
-      setNotice({ text: `Vídeo exportado em ${res.label}, ${formatDuration(res.duration)}, ${(res.blob.size / 1024 / 1024).toFixed(1)} MB.` });
+      downloadBlob(res.blob, `${safeFileName(track.name)}-timelapse.${res.extension}`);
+      setNotice({ text: `Video exported as ${res.label}, ${formatDuration(res.duration)}, ${(res.blob.size / 1024 / 1024).toFixed(1)} MB.` });
     } catch (err) {
-      if (err instanceof CancelledError || ac.signal.aborted) setNotice({ text: 'Exportação de vídeo cancelada. Pode repetir quando quiser.' });
-      else setNotice({ text: `Não foi possível exportar o vídeo: ${err instanceof Error ? err.message : String(err)} O PNG continua disponível.`, error: true });
+      if (err instanceof CancelledError || ac.signal.aborted) setNotice({ text: 'Video export cancelled. You can try again at any time.' });
+      else setNotice({ text: `Could not export the video: ${err instanceof Error ? err.message : String(err)} The PNG is still available.`, error: true });
     } finally {
       exportAbort.current = null;
       setExporting(null);
@@ -339,30 +339,30 @@ export function MusicView({ active, registerImport }: { active: boolean; registe
 
   return (
     <>
-      <aside className="side" aria-label="Faixa e parâmetros">
+      <aside className="side" aria-label="Track and settings">
         <div className="side-head">
-          <p className="eyebrow">Faixa</p>
-          <EditorialTitle text={track?.name ?? 'Sem faixa'} />
-          <p className="subtitle">{track ? track.subtitle : 'Importe um MP3 ou WAV, ou escolha um exemplo.'}</p>
+          <p className="eyebrow">Track</p>
+          <EditorialTitle text={track?.name ?? 'No track'} />
+          <p className="subtitle">{track ? track.subtitle : 'Import an MP3 or WAV, or pick an example.'}</p>
           <hr className="rule" />
         </div>
         <div className="side-rest">
-          <Accordion title="Pintura" defaultOpen>
+          <Accordion title="Painting" defaultOpen>
             <span className="field-label" id="style-label">
-              Estilo
+              Style
             </span>
             <div className="chips" role="radiogroup" aria-labelledby="style-label">
               {(
                 [
-                  ['auto', 'Automático'],
-                  ['abstrato', 'Abstrato'],
-                  ['pontilhismo', 'Pontilhismo'],
-                  ['caligrafico', 'Caligráfico'],
-                  ['campos', 'Campos de cor'],
-                  ['pesado', 'Pesado'],
+                  ['auto', 'Automatic'],
+                  ['abstrato', 'Abstract'],
+                  ['pontilhismo', 'Pointillism'],
+                  ['caligrafico', 'Calligraphic'],
+                  ['campos', 'Colour fields'],
+                  ['pesado', 'Heavy'],
                 ] as [PaintStyle, string][]
               ).map(([id, label]) => (
-                <button key={id} type="button" role="radio" className="chip" aria-checked={style === id} onClick={() => setStyle(id)} title={id === 'auto' ? 'Escolhido pela análise da faixa' : STYLE_INFO[id].description}>
+                <button key={id} type="button" role="radio" className="chip" aria-checked={style === id} onClick={() => setStyle(id)} title={id === 'auto' ? 'Chosen by analysing the track' : STYLE_INFO[id].description}>
                   {label}
                 </button>
               ))}
@@ -370,13 +370,13 @@ export function MusicView({ active, registerImport }: { active: boolean; registe
             {(plan?.style ?? style) === 'abstrato' && (
               <>
                 <span className="field-label" id="gesture-label">
-                  Gesto
+                  Gesture
                 </span>
                 <div className="chips" role="radiogroup" aria-labelledby="gesture-label">
                   {(
                     [
-                      ['maos', 'Dedos'],
-                      ['pincel', 'Pincel'],
+                      ['maos', 'Fingers'],
+                      ['pincel', 'Brush'],
                     ] as [Gesture, string][]
                   ).map(([id, label]) => (
                     <button key={id} type="button" role="radio" className="chip" aria-checked={gesture === id} onClick={() => setGesture(id)}>
@@ -387,16 +387,16 @@ export function MusicView({ active, registerImport }: { active: boolean; registe
               </>
             )}
             <span className="field-label" id="scheme-label">
-              Paleta
+              Palette
             </span>
             <div className="chips" role="radiogroup" aria-labelledby="scheme-label">
               {(
                 [
-                  ['auto', 'Automática'],
-                  ['harmonica', 'Harmónica'],
-                  ['pb', 'Preto e branco'],
-                  ['multicor', 'Multicor'],
-                  ['sombria', 'Sombria'],
+                  ['auto', 'Automatic'],
+                  ['harmonica', 'Harmonic'],
+                  ['pb', 'Black and white'],
+                  ['multicor', 'Multicolour'],
+                  ['sombria', 'Sombre'],
                 ] as [PaletteScheme, string][]
               ).map(([id, label]) => (
                 <button key={id} type="button" role="radio" className="chip" aria-checked={scheme === id} onClick={() => setScheme(id)}>
@@ -405,25 +405,25 @@ export function MusicView({ active, registerImport }: { active: boolean; registe
               ))}
             </div>
             <p className="note">
-              {plan && style === 'auto' ? `Estilo: ${STYLE_INFO[plan.style].label.toLowerCase()} — ${STYLE_INFO[plan.style].description}. ` : ''}
+              {plan && style === 'auto' ? `Style: ${STYLE_INFO[plan.style].label.toLowerCase()} — ${STYLE_INFO[plan.style].description}. ` : ''}
               {plan && scheme === 'auto'
-                ? `Paleta: ${({ pb: 'preto e branco', multicor: 'multicor', sombria: 'sombria', harmonica: 'harmónica' } as const)[plan.scheme]}. `
+                ? `Palette: ${SCHEME_LABELS[plan.scheme].toLowerCase()}. `
                 : ''}
-              {plan && (style === 'auto' || scheme === 'auto') ? 'Escolhas automáticas feitas pela análise da faixa. ' : ''}
-              A pintura acompanha a música e só fica completa na última nota.
+              {plan && (style === 'auto' || scheme === 'auto') ? 'Automatic choices made by analysing the track. ' : ''}
+              The painting follows the music and is only complete on the last note.
             </p>
           </Accordion>
-          <Accordion title="Letra e ambiente">
+          <Accordion title="Lyrics and mood">
             <label className="field-label" htmlFor="lyrics">
-              Letra (opcional)
+              Lyrics (optional)
             </label>
-            <textarea id="lyrics" value={lyricsDraft} onChange={(e) => setLyricsDraft(e.target.value)} placeholder="Cole aqui a letra da canção…" />
+            <textarea id="lyrics" value={lyricsDraft} onChange={(e) => setLyricsDraft(e.target.value)} placeholder="Paste the song lyrics here…" />
             <div className="row">
               <button type="button" className="btn small" onClick={applyLyrics} disabled={!lyricsDirty}>
-                Aplicar letra
+                Apply lyrics
               </button>
               <button type="button" className="linkish" onClick={() => setLyricsDraft(SAMPLE_LYRICS)}>
-                Usar letra de exemplo
+                Use sample lyrics
               </button>
               {lyricsDraft && (
                 <button
@@ -435,17 +435,17 @@ export function MusicView({ active, registerImport }: { active: boolean; registe
                     setAppliedLyrics('');
                   }}
                 >
-                  Limpar
+                  Clear
                 </button>
               )}
             </div>
-            <p className="note">Interpretação local por léxico: apenas palavras reconhecidas ajustam temperatura, luz e saturação. A composição do quadro não muda.</p>
+            <p className="note">Local lexicon-based reading: only recognised words adjust temperature, light and saturation. The composition of the painting does not change.</p>
             <span className="field-label" id="mood-label">
-              Ambiente pretendido (opcional)
+              Desired mood (optional)
             </span>
             <div className="chips" role="radiogroup" aria-labelledby="mood-label">
               <button type="button" role="radio" className="chip" aria-checked={mood === null} onClick={() => setMood(null)}>
-                Nenhum
+                None
               </button>
               {PAINT_MOODS.map((m) => (
                 <button key={m.id} type="button" role="radio" className="chip" aria-checked={mood === m.id} onClick={() => setMood(m.id)} title={m.description}>
@@ -454,16 +454,16 @@ export function MusicView({ active, registerImport }: { active: boolean; registe
               ))}
             </div>
           </Accordion>
-          <Accordion title="Leitura e influências" defaultOpen={false}>
+          <Accordion title="Reading and influences" defaultOpen={false}>
             {plan && analysis ? (
               <div className="sources">
-                <h4>Sinais extraídos do áudio</h4>
+                <h4>Signals extracted from the audio</h4>
                 <ul>
                   {plan.influences.audio.map((s) => (
                     <li key={s}>{s}</li>
                   ))}
                 </ul>
-                <h4>Letra fornecida</h4>
+                <h4>Lyrics provided</h4>
                 {lyrics?.provided ? (
                   <>
                     <ul>
@@ -481,49 +481,49 @@ export function MusicView({ active, registerImport }: { active: boolean; registe
                     </div>
                   </>
                 ) : (
-                  <p className="note">Sem letra — a paleta vem apenas do áudio.</p>
+                  <p className="note">No lyrics — the palette comes from the audio alone.</p>
                 )}
-                <h4>Ambiente escolhido</h4>
-                {plan.influences.mood.length ? <p style={{ margin: 0 }}>{plan.influences.mood[0]}</p> : <p className="note">Nenhum.</p>}
+                <h4>Chosen mood</h4>
+                {plan.influences.mood.length ? <p style={{ margin: 0 }}>{plan.influences.mood[0]}</p> : <p className="note">None.</p>}
               </div>
             ) : (
-              <p className="note">Disponível depois de analisar uma faixa.</p>
+              <p className="note">Available once a track has been analysed.</p>
             )}
           </Accordion>
-          <Accordion title="Análise">
+          <Accordion title="Analysis">
             {analysis ? (
               <dl className="facts">
-                <dt>Duração</dt>
+                <dt>Duration</dt>
                 <dd>{formatDuration(analysis.duration)}</dd>
-                <dt>Andamento</dt>
+                <dt>Tempo</dt>
                 <dd>
-                  {analysis.tempo.bpm ? `${Math.round(analysis.tempo.bpm)} BPM` : 'sem pulsação clara'} <span className="conf">({pct(analysis.tempo.confidence)})</span>
+                  {analysis.tempo.bpm ? `${Math.round(analysis.tempo.bpm)} BPM` : 'no clear pulse'} <span className="conf">({pct(analysis.tempo.confidence)})</span>
                 </dd>
-                <dt>Mudança de andamento</dt>
-                <dd>{analysis.tempo.changes ? `sim (${[...new Set(analysis.tempo.local.map((l) => Math.round(l.bpm)))].join(' → ')} BPM)` : 'não detetada'}</dd>
-                <dt>Eventos rítmicos</dt>
+                <dt>Tempo change</dt>
+                <dd>{analysis.tempo.changes ? `yes (${[...new Set(analysis.tempo.local.map((l) => Math.round(l.bpm)))].join(' → ')} BPM)` : 'not detected'}</dd>
+                <dt>Rhythmic events</dt>
                 <dd>
                   {analysis.onsets.length} <span className="conf">({analysis.stats.onsetRate.toFixed(1)}/s)</span>
                 </dd>
-                <dt>Conteúdo tonal</dt>
+                <dt>Tonal content</dt>
                 <dd>{pct(analysis.tonalness)}</dd>
-                <dt>Tonalidade estimada</dt>
+                <dt>Estimated key</dt>
                 <dd>
-                  {analysis.isSilent ? '—' : `${PITCH_NAMES[analysis.key.tonic]} ${analysis.key.mode}`} <span className="conf">({pct(analysis.key.confidence)})</span>
+                  {analysis.isSilent ? '—' : `${PITCH_NAMES[analysis.key.tonic]} ${MODE_NAMES[analysis.key.mode]}`} <span className="conf">({pct(analysis.key.confidence)})</span>
                 </dd>
-                <dt>Secções</dt>
+                <dt>Sections</dt>
                 <dd>{analysis.sections.map((s) => formatDuration(s.start)).join(' · ')}</dd>
-                <dt>Silêncios</dt>
+                <dt>Silences</dt>
                 <dd>{analysis.silences.length}</dd>
-                <dt>Gestos no plano</dt>
+                <dt>Gestures in the plan</dt>
                 <dd>{plan?.events.length ?? 0}</dd>
               </dl>
             ) : (
-              <p className="note">Ainda sem análise.</p>
+              <p className="note">No analysis yet.</p>
             )}
-            <p className="note">Percentagens entre parênteses indicam a confiança da estimativa.</p>
+            <p className="note">Percentages in brackets show how confident each estimate is.</p>
           </Accordion>
-          <Accordion title="Exemplos e semente" defaultOpen>
+          <Accordion title="Examples and seed" defaultOpen>
             <ul className="sample-list">
               {AUDIO_SAMPLES.map((s) => (
                 <li key={s.id}>
@@ -535,22 +535,22 @@ export function MusicView({ active, registerImport }: { active: boolean; registe
               ))}
             </ul>
             <label className="field-label" htmlFor="seed">
-              Semente
+              Seed
             </label>
             <div className="row" style={{ marginTop: 0 }}>
               <input id="seed" type="number" min={0} value={seed} onChange={(e) => setSeed(Math.max(0, Math.floor(Number(e.target.value) || 0)))} style={{ width: 120 }} />
               <button type="button" className="btn small ghost" onClick={() => setSeed(Math.floor(Math.random() * 100000))}>
-                Nova semente
+                New seed
               </button>
             </div>
             <p className="note">
-              Limites: {formatDuration(LIMITS.maxAudioSeconds)} e {Math.round(LIMITS.maxAudioBytes / 1024 / 1024)} MB. Formatos: MP3, WAV. Tudo é analisado neste dispositivo.
+              Limits: {formatDuration(LIMITS.maxAudioSeconds)} and {Math.round(LIMITS.maxAudioBytes / 1024 / 1024)} MB. Formats: MP3, WAV. Everything is analysed on this device.
             </p>
           </Accordion>
         </div>
       </aside>
 
-      <section className="stage-col" aria-label="Quadro">
+      <section className="stage-col" aria-label="Painting">
         <div
           className={`stage${dragging ? ' dragging' : ''}`}
           onDragOver={(e) => {
@@ -560,20 +560,20 @@ export function MusicView({ active, registerImport }: { active: boolean; registe
           onDragLeave={() => setDragging(false)}
           onDrop={onDrop}
         >
-          <canvas ref={canvasRef} width={PAINT.baseWidth} height={PAINT.baseHeight} role="img" aria-label={ready ? `Pintura gerada a partir de ${track?.name}` : 'Tela em branco'} />
+          <canvas ref={canvasRef} width={PAINT.baseWidth} height={PAINT.baseHeight} role="img" aria-label={ready ? `Painting generated from ${track?.name}` : 'Blank canvas'} />
           {status.kind === 'empty' && (
             <div className="overlay empty">
-              <h2>Largue aqui um MP3 ou WAV</h2>
-              <p>A faixa é analisada localmente e pintada em sincronia com a reprodução.</p>
+              <h2>Drop an MP3 or WAV here</h2>
+              <p>The track is analysed locally and painted in sync with playback.</p>
               <div className="row" style={{ justifyContent: 'center' }}>
                 <button type="button" className="btn small" onClick={() => fileRef.current?.click()}>
-                  Escolher ficheiro
+                  Choose file
                 </button>
                 <button type="button" className="btn small ghost" onClick={() => void load(AUDIO_SAMPLES[0])}>
-                  Ouvir «{AUDIO_SAMPLES[0].title}»
+                  Play “{AUDIO_SAMPLES[0].title}”
                 </button>
                 <button type="button" className="btn small ghost" onClick={() => void load(AUDIO_SAMPLES[1])}>
-                  Ouvir «{AUDIO_SAMPLES[1].title}»
+                  Play “{AUDIO_SAMPLES[1].title}”
                 </button>
               </div>
             </div>
@@ -586,37 +586,37 @@ export function MusicView({ active, registerImport }: { active: boolean; registe
               </div>
               <span className="stage-label">{Math.round(status.progress * 100)}%</span>
               <button type="button" className="linkish" onClick={cancelLoad}>
-                Cancelar
+                Cancel
               </button>
             </div>
           )}
           {status.kind === 'error' && (
             <div className="overlay error" role="alert">
-              <h2>Não foi possível usar esta faixa</h2>
+              <h2>This track could not be used</h2>
               <p>{status.message}</p>
               <div className="row" style={{ justifyContent: 'center' }}>
                 <button type="button" className="btn small" onClick={() => fileRef.current?.click()}>
-                  Escolher outro ficheiro
+                  Choose another file
                 </button>
               </div>
             </div>
           )}
         </div>
 
-        <Transport player={player} duration={duration} enabled={ready} label="Música → Pintura">
+        <Transport player={player} duration={duration} enabled={ready} label="Music → Painting">
           <div className="menu-wrap">
             <button type="button" className="btn" disabled={!ready || !!exporting} aria-haspopup="menu" aria-expanded={menuOpen} onClick={() => setMenuOpen((o) => !o)}>
-              Exportar
+              Export
             </button>
             {menuOpen && (
               <div className="menu" role="menu" onKeyDown={(e) => e.key === 'Escape' && setMenuOpen(false)}>
                 <button type="button" role="menuitem" onClick={doPng} autoFocus>
-                  Quadro final (PNG)
-                  <small>Estado completo, sem controlos</small>
+                  Final painting (PNG)
+                  <small>Finished state, without controls</small>
                 </button>
                 <button type="button" role="menuitem" onClick={doVideo} disabled={!videoSupport?.supported}>
-                  Evolução em vídeo
-                  <small>{videoSupport ? (videoSupport.supported ? `${videoSupport.label}, com a faixa original` : videoSupport.reason) : 'A verificar formatos suportados…'}</small>
+                  Time-lapse video
+                  <small>{videoSupport ? (videoSupport.supported ? `${videoSupport.label}, with the original track` : videoSupport.reason) : 'Checking supported formats…'}</small>
                 </button>
               </div>
             )}
@@ -625,14 +625,14 @@ export function MusicView({ active, registerImport }: { active: boolean; registe
 
         {exporting && (
           <div className="toast export-progress" role="status" aria-live="polite">
-            <span>{exporting.kind === 'png' ? 'A gerar o PNG…' : `A gerar o vídeo… ${Math.round(exporting.progress * 100)}%`}</span>
+            <span>{exporting.kind === 'png' ? 'Generating the PNG…' : `Generating the video… ${Math.round(exporting.progress * 100)}%`}</span>
             {exporting.kind === 'video' && (
               <>
                 <div className="progress" aria-hidden>
                   <span style={{ width: `${Math.round(exporting.progress * 100)}%` }} />
                 </div>
                 <button type="button" className="btn small" onClick={() => exportAbort.current?.abort()}>
-                  Cancelar
+                  Cancel
                 </button>
               </>
             )}

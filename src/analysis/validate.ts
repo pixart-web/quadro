@@ -17,24 +17,24 @@ export const formatDuration = (s: number) => {
   return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
 };
 
-/** Devolve uma mensagem de erro em PT-PT, ou null se o ficheiro for aceitável antes de descodificar. */
+/** Returns an error message, or null if the file is acceptable before decoding. */
 export function validateAudioFile(file: FileLike): string | null {
   const e = ext(file.name);
   const typeOk = file.type ? AUDIO_MIME.includes(file.type) : false;
   if (!(AUDIO_EXTENSIONS as readonly string[]).includes(e) && !typeOk) {
-    return `Formato não suportado (${e || file.type || 'desconhecido'}). Use um ficheiro MP3 ou WAV.`;
+    return `Unsupported format (${e || file.type || 'unknown'}). Use an MP3 or WAV file.`;
   }
-  if (file.size === 0) return 'O ficheiro está vazio.';
+  if (file.size === 0) return 'The file is empty.';
   if (file.size > LIMITS.maxAudioBytes) {
-    return `O ficheiro tem ${formatMB(file.size)}; o limite é ${formatMB(LIMITS.maxAudioBytes)}.`;
+    return `The file is ${formatMB(file.size)}; the limit is ${formatMB(LIMITS.maxAudioBytes)}.`;
   }
   return null;
 }
 
 export function validateAudioDuration(seconds: number): string | null {
-  if (!Number.isFinite(seconds) || seconds <= 0) return 'Não foi possível determinar a duração da faixa.';
+  if (!Number.isFinite(seconds) || seconds <= 0) return 'Could not determine the length of the track.';
   if (seconds > LIMITS.maxAudioSeconds) {
-    return `A faixa tem ${formatDuration(seconds)}; o limite é ${formatDuration(LIMITS.maxAudioSeconds)}.`;
+    return `The track is ${formatDuration(seconds)} long; the limit is ${formatDuration(LIMITS.maxAudioSeconds)}.`;
   }
   return null;
 }
@@ -43,11 +43,11 @@ export function validateImageFile(file: FileLike): string | null {
   const e = ext(file.name);
   const typeOk = file.type ? IMAGE_MIME.includes(file.type) : false;
   if (!(IMAGE_EXTENSIONS as readonly string[]).includes(e) && !typeOk) {
-    return `Formato não suportado (${e || file.type || 'desconhecido'}). Use JPEG, PNG ou WebP.`;
+    return `Unsupported format (${e || file.type || 'unknown'}). Use JPEG, PNG or WebP.`;
   }
-  if (file.size === 0) return 'O ficheiro está vazio.';
+  if (file.size === 0) return 'The file is empty.';
   if (file.size > LIMITS.maxImageBytes) {
-    return `A fotografia tem ${formatMB(file.size)}; o limite é ${formatMB(LIMITS.maxImageBytes)}.`;
+    return `The photo is ${formatMB(file.size)}; the limit is ${formatMB(LIMITS.maxImageBytes)}.`;
   }
   return null;
 }

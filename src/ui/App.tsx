@@ -26,21 +26,23 @@ export function App() {
   return (
     <div className="app">
       <a className="skip" href="#main">
-        Saltar para o conteúdo
+        Skip to content
       </a>
       <header className="header">
-        <h1 className="logo">Entretons</h1>
-        <nav className="tabs" role="tablist" aria-label="Modos" onKeyDown={onTabKey}>
+        <h1 className="logo">
+          <img src="/brand/tonebrush-logo.png" alt="Tonebrush" width={250} height={40} />
+        </h1>
+        <nav className="tabs" role="tablist" aria-label="Modes" onKeyDown={onTabKey}>
           <button id="tab-musica" role="tab" className="tab" aria-selected={mode === 'musica'} aria-controls="panel-musica" tabIndex={mode === 'musica' ? 0 : -1} onClick={() => setMode('musica')}>
-            Música → Pintura
+            Music → Painting
           </button>
           <button id="tab-fotografia" role="tab" className="tab" aria-selected={mode === 'fotografia'} aria-controls="panel-fotografia" tabIndex={mode === 'fotografia' ? 0 : -1} onClick={() => setMode('fotografia')}>
-            Fotografia → Música
+            Photo → Music
           </button>
         </nav>
         <div className="header-actions">
           <button type="button" className="btn" onClick={() => importers.current[mode]()}>
-            {mode === 'musica' ? 'Importar faixa' : 'Importar fotografia'}
+            {mode === 'musica' ? 'Import track' : 'Import photo'}
           </button>
         </div>
       </header>

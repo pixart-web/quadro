@@ -80,7 +80,7 @@ describe('fotografia → música', () => {
         const plan = composePiece(deriveMusicParams(f, mood, null), 5);
         expect(plan.duration).toBeGreaterThanOrEqual(20);
         expect(plan.duration).toBeLessThanOrEqual(40);
-        expect(plan.sections.map((s) => s.name)).toEqual(['Motivo', 'Desenvolvimento', 'Regresso', 'Encerramento']);
+        expect(plan.sections.map((s) => s.name)).toEqual(['Motif', 'Development', 'Return', 'Coda']);
         // existe pelo menos um intervalo ≥ 1 tempo sem nota de melodia a começar
         const lead = plan.notes.filter((n) => n.voice === 'pluck' || n.voice === 'bell').map((n) => n.t);
         const gaps = lead.slice(1).map((t, i) => t - lead[i]);
@@ -110,12 +110,12 @@ describe('ficheiros', () => {
 
   it('valida formatos, tamanho e duração', () => {
     expect(validateAudioFile({ name: 'a.mp3', size: 1000, type: 'audio/mpeg' })).toBeNull();
-    expect(validateAudioFile({ name: 'a.ogg', size: 1000, type: 'audio/ogg' })).toMatch(/não suportado/);
-    expect(validateAudioFile({ name: 'a.wav', size: 60 * 1024 * 1024, type: 'audio/wav' })).toMatch(/limite/);
-    expect(validateAudioFile({ name: 'a.wav', size: 0, type: 'audio/wav' })).toMatch(/vazio/);
-    expect(validateAudioDuration(301)).toMatch(/limite/);
+    expect(validateAudioFile({ name: 'a.ogg', size: 1000, type: 'audio/ogg' })).toMatch(/Unsupported/);
+    expect(validateAudioFile({ name: 'a.wav', size: 60 * 1024 * 1024, type: 'audio/wav' })).toMatch(/limit/);
+    expect(validateAudioFile({ name: 'a.wav', size: 0, type: 'audio/wav' })).toMatch(/empty/);
+    expect(validateAudioDuration(301)).toMatch(/limit/);
     expect(validateAudioDuration(120)).toBeNull();
-    expect(validateImageFile({ name: 'x.gif', size: 10, type: 'image/gif' })).toMatch(/não suportado/);
+    expect(validateImageFile({ name: 'x.gif', size: 10, type: 'image/gif' })).toMatch(/Unsupported/);
     expect(validateImageFile({ name: 'x.webp', size: 10, type: 'image/webp' })).toBeNull();
   });
 });

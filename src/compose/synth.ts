@@ -188,7 +188,7 @@ function voice(ctx: BaseAudioContext, n: Note, out: AudioNode, noise: AudioBuffe
 }
 
 export async function renderPiece(plan: MusicPlan, params: MusicParams, signal?: AbortSignal): Promise<AudioBuffer> {
-  if (typeof OfflineAudioContext === 'undefined') throw new Error('Este navegador não suporta síntese offline (OfflineAudioContext).');
+  if (typeof OfflineAudioContext === 'undefined') throw new Error('This browser does not support offline synthesis (OfflineAudioContext).');
   const sr = MUSIC.sampleRate;
   const ctx = new OfflineAudioContext(2, Math.ceil(plan.duration * sr), sr);
   const master = ctx.createGain();

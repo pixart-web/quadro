@@ -37,7 +37,7 @@ export function encodeWav(channels: Float32Array[], sampleRate: number): Uint8Ar
 export function decodeWav(bytes: Uint8Array): { sampleRate: number; channels: Float32Array[] } {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const tag = (o: number) => String.fromCharCode(...bytes.subarray(o, o + 4));
-  if (tag(0) !== 'RIFF' || tag(8) !== 'WAVE') throw new Error('Não é um WAV válido');
+  if (tag(0) !== 'RIFF' || tag(8) !== 'WAVE') throw new Error('Not a valid WAV file');
   let off = 12;
   let sampleRate = 0;
   let numCh = 0;
@@ -63,7 +63,7 @@ export function decodeWav(bytes: Uint8Array): { sampleRate: number; channels: Fl
     }
     off += 8 + size + (size % 2);
   }
-  throw new Error('WAV sem dados');
+  throw new Error('WAV file has no data');
 }
 
 export function audioBufferToWav(buffer: AudioBuffer): Blob {

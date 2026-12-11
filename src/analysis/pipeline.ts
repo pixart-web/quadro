@@ -8,7 +8,7 @@ import { validateAudioDuration } from './validate';
 
 export class CancelledError extends Error {
   constructor() {
-    super('Operação cancelada');
+    super('Operation cancelled');
     this.name = 'CancelledError';
   }
 }
@@ -20,8 +20,8 @@ export async function decodeAudio(data: ArrayBuffer, signal: AbortSignal): Promi
     buffer = await ctx.decodeAudioData(data);
   } catch (err) {
     if (signal.aborted) throw new CancelledError();
-    if (err instanceof RangeError) throw new Error('Memória insuficiente para descodificar esta faixa.');
-    throw new Error('Não foi possível ler o áudio: o ficheiro está danificado ou usa uma codificação que este navegador não suporta.');
+    if (err instanceof RangeError) throw new Error('Not enough memory to decode this track.');
+    throw new Error('Could not read the audio: the file is damaged or uses an encoding this browser does not support.');
   }
   if (signal.aborted) throw new CancelledError();
   const durErr = validateAudioDuration(buffer.duration);
@@ -53,7 +53,7 @@ export function analyzeInWorker(
     try {
       worker = new Worker(new URL('../workers/audioAnalysis.worker.ts', import.meta.url), { type: 'module' });
     } catch {
-      return reject(new Error('Este navegador não permite Web Workers; a análise não pode correr.'));
+      return reject(new Error('This browser does not allow Web Workers, so the analysis cannot run.'));
     }
     const id = nextId++;
     const cleanup = () => {
@@ -74,19 +74,19 @@ export function analyzeInWorker(
         resolve(msg.analysis as AudioAnalysis);
       } else if (msg.type === 'error') {
         cleanup();
-        reject(new Error(`A análise falhou: ${msg.message}`));
+        reject(new Error(`Analysis failed: ${msg.message}`));
       }
     };
     worker.onerror = (e) => {
       cleanup();
-      reject(new Error(`A análise falhou: ${e.message || 'erro no worker'}`));
+      reject(new Error(`Analysis failed: ${e.message || 'worker error'}`));
     };
     let samples: Float32Array;
     try {
       samples = monoCopy(buffer);
     } catch {
       cleanup();
-      return reject(new Error('Memória insuficiente para preparar a análise.'));
+      return reject(new Error('Not enough memory to prepare the analysis.'));
     }
     worker.postMessage({ type: 'analyze', id, samples, sampleRate: buffer.sampleRate }, [samples.buffer]);
   });

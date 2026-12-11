@@ -195,7 +195,7 @@ export function analyzeAudio(
   onProgress: ProgressFn = () => {},
 ): AudioAnalysis {
   const duration = channels[0].length / sampleRate;
-  onProgress(0.02, 'A preparar o sinal');
+  onProgress(0.02, 'Preparing the signal');
   const { data, rate } = downsample(mixToMono(channels), sampleRate);
   const N = ANALYSIS.frameSize;
   const hop = ANALYSIS.hopSize;
@@ -252,7 +252,7 @@ export function analyzeAudio(
     // batimentos lentos entre parciais de um pad afetam poucos bins
     flux[fi] = fl / (curSum + 1);
     flatness[fi] = Math.exp(logSum / half) / (linSum / half);
-    if (fi % 400 === 0) onProgress(0.05 + 0.55 * (fi / nFrames), 'A medir intensidade e espectro');
+    if (fi % 400 === 0) onProgress(0.05 + 0.55 * (fi / nFrames), 'Measuring loudness and spectrum');
   }
 
   /* ---------- croma (FFT longa: ≈5–8 Hz por bin, resolve meios-tons nos graves) ---------- */
@@ -284,11 +284,11 @@ export function analyzeAudio(
     const from = Math.floor((off + NC / 2 - hopC / 2) / hop);
     const to = j === nC - 1 ? nFrames : Math.floor((off + NC / 2 + hopC / 2) / hop);
     for (let fi = Math.max(0, j === 0 ? 0 : from); fi < Math.min(nFrames, to); fi++) chroma.set(row, fi * 12);
-    if (j % 50 === 0) onProgress(0.6 + 0.05 * (j / nC), 'A medir conteúdo tonal');
+    if (j % 50 === 0) onProgress(0.6 + 0.05 * (j / nC), 'Measuring tonal content');
   }
 
   /* ---------- intensidade e silêncio ---------- */
-  onProgress(0.62, 'A detetar silêncios');
+  onProgress(0.62, 'Detecting silences');
   const db = new Float32Array(nFrames);
   for (let i = 0; i < nFrames; i++) db[i] = 20 * Math.log10(rms[i] + 1e-9);
   const peakDb = percentile(db, 0.99);
@@ -329,7 +329,7 @@ export function analyzeAudio(
   for (let i = 0; i < nFrames; i++) brightness[i] = active[i] ? clamp(centroid[i] / 4000, 0, 1) : 0;
 
   /* ---------- novidade e onsets ---------- */
-  onProgress(0.68, 'A procurar eventos rítmicos');
+  onProgress(0.68, 'Finding rhythmic events');
   for (let i = 0; i < nFrames; i++) if (!active[i]) flux[i] = 0;
   // escala absoluta e comprimida: a mesma subida espectral vale o mesmo em qualquer faixa
   const FLUX_REF = 0.02;
@@ -357,7 +357,7 @@ export function analyzeAudio(
   }
 
   /* ---------- andamento e batidas ---------- */
-  onProgress(0.78, 'A estimar o andamento');
+  onProgress(0.78, 'Estimating the tempo');
   const global = isSilent ? null : tempoFromEnvelope(novelty, 0, nFrames, hopSec);
   const onsetRate = onsets.length / Math.max(1, lastSoundTime - firstSoundTime);
   const enoughOnsets = onsets.length >= 8 && onsetRate > 0.6;
@@ -383,7 +383,7 @@ export function analyzeAudio(
   const beats = tempoBpm !== null && global ? trackBeats(novelty, global.lag, hopSec, active) : [];
 
   /* ---------- croma, tonalidade ---------- */
-  onProgress(0.86, 'A medir conteúdo tonal');
+  onProgress(0.86, 'Measuring tonal content');
   const totalChroma = new Array(12).fill(0);
   let flatAcc = 0;
   let flatW = 0;
@@ -405,7 +405,7 @@ export function analyzeAudio(
   const key = estimateKey(normChroma, tonalness);
 
   /* ---------- secções ---------- */
-  onProgress(0.92, 'A procurar mudanças de secção');
+  onProgress(0.92, 'Finding section changes');
   const sections = findSections({ intensity, brightness, chroma, active, hopSec, nFrames, duration, flatness });
 
   let intSum = 0;
@@ -421,7 +421,7 @@ export function analyzeAudio(
   let varAcc = 0;
   for (let i = 0; i < nFrames; i++) if (active[i]) varAcc += (intensity[i] - meanIntensity) ** 2;
 
-  onProgress(1, 'Análise concluída');
+  onProgress(1, 'Analysis complete');
   return {
     duration,
     hopSeconds: hopSec,

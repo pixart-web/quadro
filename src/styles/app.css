@@ -87,13 +87,13 @@ select {
 }
 
 .logo {
-  font-family: var(--serif);
-  font-style: italic;
-  font-size: 46px;
-  line-height: 1;
-  letter-spacing: -0.01em;
   margin: 0;
-  font-weight: 400;
+  line-height: 0;
+}
+.logo img {
+  display: block;
+  height: 40px;
+  width: auto;
 }
 
 .tabs {
@@ -705,8 +705,8 @@ input[type='range']:disabled {
   .tab {
     font-size: 24px;
   }
-  .logo {
-    font-size: 38px;
+  .logo img {
+    height: 34px;
   }
 }
 
@@ -723,7 +723,9 @@ input[type='range']:disabled {
   }
   .logo {
     grid-area: logo;
-    font-size: 32px;
+  }
+  .logo img {
+    height: 28px;
   }
   .header-actions {
     grid-area: actions;

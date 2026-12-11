@@ -19,6 +19,6 @@ export function safeFileName(name: string): string {
       .replace(/\.[a-z0-9]+$/i, '')
       .replace(/[^a-z0-9]+/gi, '-')
       .replace(/^-+|-+$/g, '')
-      .toLowerCase() || 'entretons'
+      .toLowerCase() || 'tonebrush'
   );
 }

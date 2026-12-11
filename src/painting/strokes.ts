@@ -24,7 +24,7 @@ export function createCanvas(w: number, h: number): HTMLCanvasElement | Offscree
 
 export function get2d(c: HTMLCanvasElement | OffscreenCanvas): Ctx2D {
   const ctx = c.getContext('2d', { alpha: false }) as Ctx2D | null;
-  if (!ctx) throw new Error('Canvas 2D indisponível neste navegador.');
+  if (!ctx) throw new Error('Canvas 2D is not available in this browser.');
   return ctx;
 }
 

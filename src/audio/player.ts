@@ -9,7 +9,7 @@ let sharedCtx: AudioContext | null = null;
 export function getAudioContext(): AudioContext {
   if (!sharedCtx) {
     const Ctor = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!Ctor) throw new Error('Este navegador não suporta Web Audio.');
+    if (!Ctor) throw new Error('This browser does not support Web Audio.');
     sharedCtx = new Ctor({ latencyHint: 'interactive' });
   }
   return sharedCtx;

@@ -182,10 +182,10 @@ export function composePiece(p: MusicParams, seed: number): MusicPlan {
   notes.sort((a, b) => a.t - b.t || a.midi - b.midi);
   const duration = clamp(totalBars * bar + tail, MUSIC.minSeconds, MUSIC.maxSeconds);
   const sections = [
-    { name: 'Motivo', start: 0, end: aBars * bar },
-    { name: 'Desenvolvimento', start: aBars * bar, end: (aBars + bBars) * bar },
-    { name: 'Regresso', start: (aBars + bBars) * bar, end: (aBars + bBars + a2Bars) * bar },
-    { name: 'Encerramento', start: (totalBars - codaBars) * bar, end: duration },
+    { name: 'Motif', start: 0, end: aBars * bar },
+    { name: 'Development', start: aBars * bar, end: (aBars + bBars) * bar },
+    { name: 'Return', start: (aBars + bBars) * bar, end: (aBars + bBars + a2Bars) * bar },
+    { name: 'Coda', start: (totalBars - codaBars) * bar, end: duration },
   ];
   return { seed, duration, beatSeconds: beat, bars: totalBars, sections, notes: notes.filter((n) => n.t < duration - 0.5) };
 }

@@ -113,18 +113,18 @@ export function Transport({
   const pct = duration > 0 ? (shown / duration) * 100 : 0;
   const seekRef = useRef<HTMLInputElement>(null);
   return (
-    <div className="transport" role="group" aria-label={`Controlos de reprodução — ${label}`}>
+    <div className="transport" role="group" aria-label={`Playback controls — ${label}`}>
       <button
         type="button"
         className="play"
         disabled={!enabled}
         onClick={() => (playing ? player?.pause() : player?.play())}
-        aria-label={playing ? 'Pausar' : 'Reproduzir'}
-        title={playing ? 'Pausar (espaço)' : 'Reproduzir (espaço)'}
+        aria-label={playing ? 'Pause' : 'Play'}
+        title={playing ? 'Pause (Space)' : 'Play (Space)'}
       >
         {playing ? <IconPause /> : <IconPlay />}
       </button>
-      <button type="button" className="icon-btn" disabled={!enabled} onClick={() => player?.restart()} aria-label="Reiniciar" title="Reiniciar (Home)">
+      <button type="button" className="icon-btn" disabled={!enabled} onClick={() => player?.restart()} aria-label="Restart" title="Restart (Home)">
         <IconRestart />
       </button>
       <div className="seek">
@@ -137,8 +137,8 @@ export function Transport({
           value={Math.min(shown, duration)}
           disabled={!enabled}
           style={{ ['--pct' as string]: `${pct}%` }}
-          aria-label="Posição na faixa"
-          aria-valuetext={`${formatDuration(shown)} de ${formatDuration(duration)}`}
+          aria-label="Track position"
+          aria-valuetext={`${formatDuration(shown)} of ${formatDuration(duration)}`}
           onChange={(e) => {
             const v = Number(e.target.value);
             setScrub(v);
@@ -153,7 +153,7 @@ export function Transport({
         {formatDuration(shown)} / {formatDuration(duration)}
       </div>
       <div className="volume">
-        <button type="button" className="icon-btn" disabled={!player} onClick={() => player?.toggleMute()} aria-label={player?.muted ? 'Ativar som' : 'Silenciar'} title="Silenciar (M)">
+        <button type="button" className="icon-btn" disabled={!player} onClick={() => player?.toggleMute()} aria-label={player?.muted ? 'Unmute' : 'Mute'} title="Mute (M)">
           <IconVolume muted={!!player?.muted || player?.volume === 0} />
         </button>
         <input

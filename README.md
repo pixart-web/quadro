@@ -1,73 +1,77 @@
-# Entretons — Música → Pintura · Fotografia → Música
+<p align="center"><img src="public/brand/tonebrush-logo.png" alt="Tonebrush" width="400" /></p>
 
-Aplicação web (PT-PT) que pinta um quadro abstrato em sincronia com uma faixa de áudio e compõe uma pequena peça instrumental a partir de uma fotografia. Tudo corre localmente no navegador: sem conta, chaves, serviços de IA nem pedidos externos com os media do utilizador.
+# Tonebrush — Music → Painting · Photo → Music
 
-## Requisitos
+A web app that paints an abstract picture in sync with an audio track, and composes a short instrumental piece from a photo. Everything runs locally in the browser: no account, no keys, no AI services and no outside requests carrying the user's media.
 
-- Node.js 20 ou superior (testado com Node 26.13.1, npm 11.20)
-- Um navegador recente (ver «Navegadores»)
+## Requirements
 
-## Instalação, arranque, build e testes
+- Node.js 20 or later (tested with Node 26)
+- A recent browser (see “Browsers”)
+
+## Install, run, build and test
 
 ```bash
 npm install
 npm run dev        # http://localhost:5173
-npm run build      # verificação de tipos + build de produção em dist/
-npm run preview    # serve o build
-npm test           # 27 testes (Vitest)
-npm run samples    # regenera as amostras em public/samples (opcional; já incluídas)
+npm run build      # type check + production build in dist/
+npm run preview    # serve the build
+npm test           # 27 tests (Vitest)
+npm run samples    # regenerate the samples in public/samples (optional; already included)
 ```
 
-> Com npm ≥ 11 pode ser pedido para aprovar o script de instalação do `esbuild`: `npm install-scripts approve esbuild`.
+> With npm ≥ 11 you may be asked to approve the `esbuild` install script: `npm install-scripts approve esbuild`.
+>
+> If `npm run dev` fails with “Cannot find native binding” (rolldown), npm skipped an optional dependency during install: run `npm ci` again.
 
-## Formatos e limites
+## Formats and limits
 
-| Percurso | Entrada | Limites (em `src/config.ts`) | Saída |
+| Path | Input | Limits (in `src/config.ts`) | Output |
 |---|---|---|---|
-| Música → Pintura | MP3, WAV | 5 min, 50 MB | PNG 2400×1500; vídeo WebM (VP9 + Opus) ou MP4 (H.264 + AAC), consoante o navegador |
-| Fotografia → Música | JPEG, PNG, WebP | 25 MB | WAV 44,1 kHz, estéreo, 16 bits |
+| Music → Painting | MP3, WAV | 5 min, 50 MB | PNG 2400×1500; WebM video (VP9 + Opus) or MP4 (H.264 + AAC), depending on the browser |
+| Photo → Music | JPEG, PNG, WebP | 25 MB | WAV 44.1 kHz, stereo, 16-bit |
 
-## Como funciona
+## How it works
 
-- **Análise de áudio** (`src/analysis`, Web Worker): curva de intensidade, brilho espectral, fluxo espectral relativo (resistente a vibrato e batimentos de pads), onsets afinados no domínio do tempo, andamento por autocorrelação com confiança e andamentos locais (deteção de mudanças), batidas por programação dinâmica, croma com FFT longa → tonalidade com confiança, secções por novidade em xadrez, silêncios. A análise corre num worker que é terminado ao cancelar ou trocar de ficheiro.
-- **Interpretação** (`src/interpret`): léxico local e visível (PT/EN). A letra e a descrição só alteram temperatura, luminosidade e saturação; a interface mostra as palavras reconhecidas e separa *sinais do áudio*, *letra fornecida* e *ambiente escolhido*. Não há transcrição automática nesta versão.
-- **Plano de pintura** (`src/painting/plan.ts`): composição global (direção, focos, espaço negativo, ordem de camadas) separada da execução; cronologia determinística de gestos em coordenadas normalizadas — onsets marcam entradas, intensidade define escala/densidade, tonalidade orienta a paleta de pigmentos, secções deslocam o foco. Silêncio não gera gestos; o último gesto termina na última nota.
-- **Estilos** (painel «Pintura»): *Abstrato* (veladuras, pincel seco/dedos, carvão), *Pontilhismo* (grupos de pontos justapostos que entram nas batidas, com mistura ótica de vizinhos e complementares), *Caligráfico* (poucos traços de tinta com branco voador e muito vazio), *Campos de cor* (2–3 campos horizontais construídos por veladuras) e *Pesado* para rock, metal e gótico (fundo escuro, golpes de espátula, escorridos e esgrafito). *Automático* escolhe a partir da análise: intenso e distorcido (brilho e planura espectral altos) → pesado; batida clara → pontilhismo; quase sem ataques e dinâmica estável → campos de cor; melodia esparsa → caligráfico; resto → abstrato. Todos partilham a mesma sincronização, composição e revelação no fim.
-- **Gesto e paleta**: *Dedos* (predefinido) pinta com sulcos de 3–4 dedos, sem pincel; *Pincel* usa pinceladas de cerdas. Paletas: *Automática* (escolhida pela análise — pouco tonal → preto e branco; enérgica e rítmica → multicor; caso contrário → harmónica), *Harmónica*, *Preto e branco*, *Multicor* e *Sombria* (negro, vermelho-sangue, osso, ferrugem). A automática usa sombria no estilo pesado e preto e branco no caligráfico. A paleta e a letra nunca alteram a composição.
-- **Ritmo e revelação**: os gestos são ~2,2× mais lentos (`SLOW` em `plan.ts`) e menos numerosos; o valor e o contraste crescem ao longo da faixa e os últimos 15% (`FINALE`) estão reservados a acentos de acabamento no foco principal, alinhados com os ataques. O quadro só coincide com o resultado final na última nota.
-- **Desenho** (`src/painting/strokes.ts`, `painter.ts`): papel, veladuras, pincel seco e carvão gerados em código (Canvas 2D). O tempo vem sempre da posição do áudio (`AudioContext.currentTime`, compensando a latência de saída), nunca do relógio de animação. Recuar restaura pontos intermédios e repinta até ao instante pedido.
-- **Fotografia → Música** (`src/photo`, `src/compose`): luminosidade, contraste, temperatura, histograma de matiz, textura, densidade/distribuição/orientação de bordas → regras explícitas (andamento, registo, dinâmica, densidade, escala, instrumentação), mostradas na interface com a sua razão. Forma: motivo → desenvolvimento (sequência, inversão, diminuição, fragmentação, respiração) → regresso → encerramento, 20–40 s. Síntese com OfflineAudioContext (timbres e reverberação gerados em código).
-- **Exportação** (`src/export`): PNG e vídeo gerados a partir da cronologia completa (não da posição do leitor), com verificação de codificadores no runtime (WebCodecs via `mediabunny`), progresso, cancelamento e libertação de recursos.
+- **Audio analysis** (`src/analysis`, Web Worker): loudness curve, spectral brightness, relative spectral flux (robust to vibrato and pad beating), time-domain refined onsets, tempo by autocorrelation with confidence and local tempos (change detection), beats by dynamic programming, chroma with a long FFT → key with confidence, sections by checkerboard novelty, silences. The analysis runs in a worker that is terminated when you cancel or switch files.
+- **Interpretation** (`src/interpret`): a local, visible lexicon (English and Portuguese). Lyrics and descriptions only change temperature, brightness and saturation; the interface shows the recognised words and keeps *signals from the audio*, *lyrics provided* and *chosen mood* apart. There is no automatic transcription in this version.
+- **Painting plan** (`src/painting/plan.ts`): global composition (direction, focal points, negative space, layer order) kept separate from execution; a deterministic timeline of gestures in normalised coordinates — onsets mark entries, loudness sets scale/density, the key steers the pigment palette, sections shift the focus. Silence produces no gestures; the last gesture ends on the last note.
+- **Styles** (“Painting” panel): *Abstract* (glazes, dry brush/fingers, charcoal), *Pointillism* (clusters of juxtaposed dots that land on the beats, with optical mixing of neighbours and complements), *Calligraphic* (a few ink strokes with flying white and lots of empty space), *Colour fields* (2–3 horizontal fields built up from glazes) and *Heavy* for rock, metal and goth (dark ground, palette-knife slashes, drips and sgraffito). *Automatic* chooses from the analysis: loud and distorted (high brightness and spectral flatness) → heavy; clear beat → pointillism; almost no attacks and steady dynamics → colour fields; sparse melody → calligraphic; anything else → abstract. All share the same sync, composition and end reveal.
+- **Gesture and palette**: *Fingers* (default) paints with 3–4 finger grooves, no brush; *Brush* uses bristle strokes. Palettes: *Automatic* (chosen by the analysis — barely tonal → black and white; energetic and rhythmic → multicolour; otherwise → harmonic), *Harmonic*, *Black and white*, *Multicolour* and *Sombre* (black, blood red, bone, rust). Automatic uses sombre for the heavy style and black and white for calligraphic. Palette and lyrics never change the composition.
+- **Pacing and reveal**: gestures are ~2.2× slower (`SLOW` in `plan.ts`) and fewer; value and contrast build over the track, and the last 15% (`FINALE`) is reserved for finishing accents on the main focal point, aligned with the attacks. The painting only matches the final result on the last note.
+- **Drawing** (`src/painting/strokes.ts`, `painter.ts`): paper, glazes, dry brush and charcoal generated in code (Canvas 2D). Time always comes from the audio position (`AudioContext.currentTime`, compensating for output latency), never from the animation clock. Seeking back restores checkpoints and repaints up to the requested moment.
+- **Photo → Music** (`src/photo`, `src/compose`): brightness, contrast, temperature, hue histogram, texture, edge density/distribution/orientation → explicit rules (tempo, register, dynamics, density, scale, instrumentation), shown in the interface with their reasons. Form: motif → development (sequence, inversion, diminution, fragmentation, breathing) → return → coda, 20–40 s. Synthesis with OfflineAudioContext (timbres and reverb generated in code).
+- **Export** (`src/export`): PNG and video generated from the full timeline (not from the player position), with runtime encoder checks (WebCodecs via `mediabunny`), progress, cancellation and resource cleanup.
 
-Teclado: espaço (reproduzir/pausar), ← → (±5 s), Home (reiniciar), M (silenciar); setas alternam separadores.
+Keyboard: Space (play/pause), ← → (±5 s), Home (restart), M (mute); arrow keys switch tabs.
 
-## Exemplos incluídos (originais, gerados por `scripts/generate-samples.ts`)
+## Bundled examples (original, generated by `scripts/generate-samples.ts`)
 
-- `mare-lenta.wav` — instrumental calmo, sem batida (Ré maior)
-- `pulso-urbano.wav` — batida marcada, pausa sem batida e mudança de andamento 112 → 128 BPM
-- `ferro.wav` — guitarras distorcidas, bombo duplo, 144 BPM (estilo pesado)
-- `sincronia.wav` + `sincronia.json` — 44 cliques em tempos conhecidos (a cada 0,5 s a partir de 1 s)
-- `silencio.wav` — faixa silenciosa
-- `costa-entardecer.png`, `cidade-noite.png`, `nevoeiro-serra.png` — fotografias sintéticas
-- Letra de exemplo original (`src/samples.ts`) para usar sobre «Maré lenta»: **alternativa adotada** — uma só base instrumental, com e sem letra introduzida (não há versão cantada).
+- `mare-lenta.wav` (“Slow Tide”) — calm instrumental, no beat (D major)
+- `pulso-urbano.wav` (“Urban Pulse”) — strong beat, a pause without beat and a tempo change 112 → 128 BPM
+- `ferro.wav` (“Iron”) — distorted guitars, double kick, 144 BPM (heavy style)
+- `sincronia.wav` + `sincronia.json` — 44 clicks at known times (every 0.5 s from 1 s)
+- `silencio.wav` — silent track
+- `costa-entardecer.png`, `cidade-noite.png`, `nevoeiro-serra.png` — synthetic photos
+- Original sample lyrics (`src/samples.ts`) to use over “Slow Tide”: **chosen alternative** — a single instrumental base, with and without lyrics entered (there is no sung version).
 
-## Créditos de terceiros
+## Third-party credits
 
 - [Mediabunny](https://mediabunny.dev) (MPL-2.0).
 
-## Navegadores
+## Browsers
 
-| Navegador | Estado |
+| Browser | Status |
 |---|---|
-| Chromium (painel do navegador integrado da app Claude, Windows 11) | **testado** — ambos os percursos, exportação PNG/WebM/WAV |
-| Chrome / Edge ≥ 94 | esperado igual ao Chromium (WebCodecs → WebM VP9 + Opus) |
-| Firefox ≥ 130 | esperado funcional; vídeo depende do suporte WebCodecs da versão — **não testado** |
-| Safari ≥ 16.4 | análise e pintura esperadas; vídeo deverá sair em MP4 se houver codificadores — **não testado** |
+| Chromium (built-in browser pane of the Claude app, Windows 11) | **tested** — both paths, PNG/WebM/WAV export |
+| Chrome / Edge ≥ 94 | expected to match Chromium (WebCodecs → WebM VP9 + Opus) |
+| Firefox ≥ 130 | expected to work; video depends on that version's WebCodecs support — **not tested** |
+| Safari ≥ 16.4 | analysis and painting expected; video should come out as MP4 if encoders are available — **not tested** |
 
-Se o navegador não tiver codificadores de vídeo, o menu Exportar mostra a limitação e o PNG continua disponível.
+If the browser has no video encoders, the Export menu shows the limitation and the PNG stays available.
 
-## Limitações conhecidas
+## Known limitations
 
-- A síntese da peça é feita de uma vez (OfflineAudioContext) e não pode ser interrompida a meio; em máquinas lentas demora alguns segundos.
-- A medição de sincronização foi feita com o painel do navegador em segundo plano (ciclo por temporizador ~30 Hz), não em primeiro plano com `requestAnimationFrame`.
-- O léxico é pequeno e literal: não interpreta metáforas nem negações.
+- The piece is synthesised in one go (OfflineAudioContext) and cannot be interrupted midway; on slow machines it takes a few seconds.
+- Sync was measured with the browser pane in the background (timer loop ~30 Hz), not in the foreground with `requestAnimationFrame`.
+- The lexicon is small and literal: it does not interpret metaphors or negations.

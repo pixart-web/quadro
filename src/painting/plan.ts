@@ -6,7 +6,7 @@
  * A letra e o ambiente só alteram cores e opacidades — nunca a sequência aleatória da composição —
  * para que a versão com letra conserve a relação visual com a instrumental.
  */
-import { PAINT_MOODS, PITCH_NAMES, moodAtmosphere } from '../interpret/moods';
+import { MODE_NAMES, PAINT_MOODS, PITCH_NAMES, SCHEME_LABELS, moodAtmosphere } from '../interpret/moods';
 import { clamp, createRng, lerp, mixSeed, type Rng } from '../lib/rng';
 import type {
   AudioAnalysis,
@@ -35,11 +35,11 @@ export interface PlanOptions {
 export type ResolvedStyle = Exclude<PaintStyle, 'auto'>;
 
 export const STYLE_INFO: Record<ResolvedStyle, { label: string; description: string }> = {
-  abstrato: { label: 'Abstrato', description: 'veladuras, pinceladas secas e carvão' },
-  pontilhismo: { label: 'Pontilhismo', description: 'grupos de pontos justapostos que entram nas batidas' },
-  caligrafico: { label: 'Caligráfico', description: 'poucos traços de tinta com branco voador e muito vazio' },
-  campos: { label: 'Campos de cor', description: 'grandes campos horizontais construídos por veladuras' },
-  pesado: { label: 'Pesado', description: 'fundo escuro, golpes de espátula, escorridos e esgrafito' },
+  abstrato: { label: 'Abstract', description: 'glazes, dry brushwork and charcoal' },
+  pontilhismo: { label: 'Pointillism', description: 'clusters of juxtaposed dots that land on the beats' },
+  caligrafico: { label: 'Calligraphic', description: 'a few ink strokes with flying white and lots of empty space' },
+  campos: { label: 'Colour fields', description: 'large horizontal fields built up from glazes' },
+  pesado: { label: 'Heavy', description: 'dark ground, palette-knife slashes, drips and sgraffito' },
 };
 
 /**
@@ -480,7 +480,7 @@ export function buildPaintingPlan(a: AudioAnalysis, opts: PlanOptions): Painting
   }
 
   const endTime = events.reduce((m, e) => Math.max(m, e.t + e.dur), 0);
-  const key = `${PITCH_NAMES[a.key.tonic]} ${a.key.mode}`;
+  const key = `${PITCH_NAMES[a.key.tonic]} ${MODE_NAMES[a.key.mode]}`;
   const moodInfo = PAINT_MOODS.find((m) => m.id === opts.mood);
   return {
     version: 1,
@@ -496,24 +496,24 @@ export function buildPaintingPlan(a: AudioAnalysis, opts: PlanOptions): Painting
     events,
     influences: {
       audio: a.isSilent
-        ? ['Faixa silenciosa: o quadro mantém-se em branco.']
+        ? ['Silent track: the canvas stays blank.']
         : [
-            `${events.filter((e) => e.source === 'pulso').length} gestos entram em eventos rítmicos detetados; os restantes respiram com a intensidade.`,
-            'A intensidade define a escala e a densidade de cada gesto.',
-            `Conteúdo tonal (${key}, confiança ${Math.round(a.key.confidence * 100)}%) orienta a matiz${a.key.confidence < 0.35 ? ' — baixa confiança, paleta mais neutra' : ''}.`,
-            `${a.sections.length} ${a.sections.length === 1 ? 'secção' : 'secções'}: cada mudança desloca o foco da composição.`,
-            `Estilo ${STYLE_INFO[style].label.toLowerCase()} (${STYLE_INFO[style].description})${opts.style === 'auto' || !opts.style ? ', escolhido pela análise da faixa' : ''}.`,
-            `Paleta ${scheme === 'pb' ? 'a preto e branco' : scheme === 'multicor' ? 'multicor' : scheme === 'sombria' ? 'sombria' : 'harmónica'}${opts.scheme === 'auto' || !opts.scheme ? ' (escolha automática)' : ''}.`,
-            `Os últimos ${Math.round(FINALE * 100)}% da faixa estão reservados ao acabamento: o quadro só se revela no fim.`,
+            `${events.filter((e) => e.source === 'pulso').length} gestures land on detected rhythmic events; the rest breathe with the loudness.`,
+            'Loudness sets the scale and density of each gesture.',
+            `Tonal content (${key}, ${Math.round(a.key.confidence * 100)}% confidence) steers the hue${a.key.confidence < 0.35 ? ' — low confidence, so a more neutral palette' : ''}.`,
+            `${a.sections.length} ${a.sections.length === 1 ? 'section' : 'sections'}: each change shifts the focus of the composition.`,
+            `${STYLE_INFO[style].label} style (${STYLE_INFO[style].description})${opts.style === 'auto' || !opts.style ? ', chosen by analysing the track' : ''}.`,
+            `${SCHEME_LABELS[scheme]} palette${opts.scheme === 'auto' || !opts.scheme ? ' (automatic choice)' : ''}.`,
+            `The last ${Math.round(FINALE * 100)}% of the track is reserved for finishing touches: the painting only reveals itself at the end.`,
           ],
       lyrics: opts.lyrics?.provided
         ? [
             opts.lyrics.matchedWords > 0
-              ? `Léxico local reconheceu ${opts.lyrics.matchedWords} de ${opts.lyrics.totalWords} palavras; ajusta apenas temperatura, luminosidade e saturação.`
-              : 'Nenhuma palavra da letra consta do léxico local; a letra não alterou o quadro.',
+              ? `The local lexicon recognised ${opts.lyrics.matchedWords} of ${opts.lyrics.totalWords} words; it only adjusts temperature, brightness and saturation.`
+              : 'None of the words in the lyrics are in the local lexicon, so the lyrics did not change the painting.',
           ]
         : [],
-      mood: moodInfo ? [`Ambiente «${moodInfo.label}»: ${moodInfo.description}.`] : [],
+      mood: moodInfo ? [`“${moodInfo.label}” mood: ${moodInfo.description}.`] : [],
     },
   };
 }

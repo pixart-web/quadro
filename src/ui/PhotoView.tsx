@@ -75,7 +75,7 @@ function PianoRoll({ plan, player }: { plan: MusicPlan | null; player: AudioPlay
     raf = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(raf);
   }, [plan, player]);
-  return <canvas ref={ref} className="roll" role="img" aria-label={plan ? `Partitura: ${plan.notes.length} notas em ${plan.sections.length} secções` : 'Partitura vazia'} />;
+  return <canvas ref={ref} className="roll" role="img" aria-label={plan ? `Score: ${plan.notes.length} notes in ${plan.sections.length} sections` : 'Empty score'} />;
 }
 
 export function PhotoView({ active, registerImport }: { active: boolean; registerImport: (fn: () => void) => void }) {
@@ -153,9 +153,9 @@ export function PhotoView({ active, registerImport }: { active: boolean; registe
         setAppliedDesc(source.description);
       }
       try {
-        setStatus({ kind: 'busy', stage: 'A ler a fotografia' });
+        setStatus({ kind: 'busy', stage: 'Reading the photo' });
         const img = await loadImage(url, ac.signal);
-        setStatus({ kind: 'busy', stage: 'A analisar luz, cor e formas' });
+        setStatus({ kind: 'busy', stage: 'Analysing light, colour and shapes' });
         const f = await analyzePhoto(img, ac.signal);
         if (ac.signal.aborted) throw new CancelledError();
         setFeatures(f);
@@ -178,7 +178,7 @@ export function PhotoView({ active, registerImport }: { active: boolean; registe
     synthAbort.current = ac;
     const wasPlaying = player.state === 'playing';
     player.pause();
-    setStatus({ kind: 'busy', stage: 'A sintetizar a peça' });
+    setStatus({ kind: 'busy', stage: 'Synthesising the piece' });
     // pequeno atraso: alterações seguidas (fotografia → descrição → ambiente) geram uma só síntese
     new Promise<void>((resolve, reject) => {
       const id = setTimeout(resolve, 180);
@@ -203,13 +203,13 @@ export function PhotoView({ active, registerImport }: { active: boolean; registe
   }, [plan, params, player]);
 
   useEffect(() => {
-    window.__entretons = { ...(window.__entretons ?? {}), musicPlan: () => plan, musicParams: () => params, musicBuffer: () => rendered };
+    window.__tonebrush = { ...(window.__tonebrush ?? {}), musicPlan: () => plan, musicParams: () => params, musicBuffer: () => rendered };
   }, [plan, params, rendered]);
 
   const exportWav = () => {
     if (!rendered || !photo) return;
-    downloadBlob(audioBufferToWav(rendered), `${safeFileName(photo.name)}-${mood}-semente-${seed}.wav`);
-    setNotice({ text: `WAV exportado (${rendered.duration.toFixed(1)} s, ${rendered.sampleRate} Hz, estéreo, 16 bits).` });
+    downloadBlob(audioBufferToWav(rendered), `${safeFileName(photo.name)}-${safeFileName(MUSIC_MOODS.find((m) => m.id === mood)?.label ?? mood)}-seed-${seed}.wav`);
+    setNotice({ text: `WAV exported (${rendered.duration.toFixed(1)} s, ${rendered.sampleRate} Hz, stereo, 16-bit).` });
   };
 
   const applyDesc = () => {
@@ -220,17 +220,17 @@ export function PhotoView({ active, registerImport }: { active: boolean; registe
 
   return (
     <>
-      <aside className="side" aria-label="Fotografia e parâmetros">
+      <aside className="side" aria-label="Photo and settings">
         <div className="side-head">
-          <p className="eyebrow">Fotografia</p>
-          <EditorialTitle text={photo?.name ?? 'Sem fotografia'} />
-          <p className="subtitle">{photo ? (photo.isFile ? 'Ficheiro local' : 'Fotografia de demonstração') : 'Importe JPEG, PNG ou WebP.'}</p>
+          <p className="eyebrow">Photo</p>
+          <EditorialTitle text={photo?.name ?? 'No photo'} />
+          <p className="subtitle">{photo ? (photo.isFile ? 'Local file' : 'Demo photo') : 'Import a JPEG, PNG or WebP.'}</p>
           <hr className="rule" />
         </div>
         <div className="side-rest">
-          <Accordion title="Ambiente e descrição" defaultOpen>
+          <Accordion title="Mood and description" defaultOpen>
             <span className="field-label" id="music-mood">
-              Ambiente
+              Mood
             </span>
             <div className="chips" role="radiogroup" aria-labelledby="music-mood">
               {MUSIC_MOODS.map((m) => (
@@ -240,7 +240,7 @@ export function PhotoView({ active, registerImport }: { active: boolean; registe
               ))}
             </div>
             <label className="field-label" htmlFor="desc">
-              O que representa a fotografia? (opcional)
+              What does the photo show? (optional)
             </label>
             <form
               onSubmit={(e) => {
@@ -248,10 +248,10 @@ export function PhotoView({ active, registerImport }: { active: boolean; registe
                 applyDesc();
               }}
             >
-              <input id="desc" type="text" value={descDraft} onChange={(e) => setDescDraft(e.target.value)} placeholder="por exemplo, «fim de tarde na costa algarvia»" />
+              <input id="desc" type="text" value={descDraft} onChange={(e) => setDescDraft(e.target.value)} placeholder="for example, “late afternoon on the Algarve coast”" />
               <div className="row">
                 <button type="submit" className="btn small" disabled={descDraft.trim() === appliedDesc}>
-                  Aplicar
+                  Apply
                 </button>
                 {descDraft && (
                   <button
@@ -263,18 +263,18 @@ export function PhotoView({ active, registerImport }: { active: boolean; registe
                       setAppliedDesc('');
                     }}
                   >
-                    Limpar
+                    Clear
                   </button>
                 )}
               </div>
             </form>
             <p className="basis" role="status">
               {params?.basis === 'visual+descrição' && desc
-                ? `Interpretação baseada nas características visuais e na descrição (${desc.matchedWords} ${desc.matchedWords === 1 ? 'palavra reconhecida' : 'palavras reconhecidas'}${desc.matches.length ? `: ${desc.matches.map((m) => m.word).join(', ')}` : ''}).`
-                : 'Interpretação baseada apenas em características visuais.'}
+                ? `Reading based on the visual features and the description (${desc.matchedWords} ${desc.matchedWords === 1 ? 'recognised word' : 'recognised words'}${desc.matches.length ? `: ${desc.matches.map((m) => m.word).join(', ')}` : ''}).`
+                : 'Reading based on visual features only.'}
             </p>
           </Accordion>
-          <Accordion title="Decisões musicais">
+          <Accordion title="Musical decisions">
             {params ? (
               <ul className="decisions">
                 {params.decisions.map((d) => (
@@ -285,38 +285,38 @@ export function PhotoView({ active, registerImport }: { active: boolean; registe
                 ))}
               </ul>
             ) : (
-              <p className="note">Disponível depois de analisar uma fotografia.</p>
+              <p className="note">Available once a photo has been analysed.</p>
             )}
           </Accordion>
-          <Accordion title="Leitura da imagem">
+          <Accordion title="Image reading">
             {features ? (
               <dl className="facts">
-                <dt>Luminosidade</dt>
+                <dt>Brightness</dt>
                 <dd>{pct(features.luminance)}</dd>
-                <dt>Contraste</dt>
+                <dt>Contrast</dt>
                 <dd>{pct(features.contrast)}</dd>
-                <dt>Temperatura</dt>
-                <dd>{features.warmth > 0.05 ? 'quente' : features.warmth < -0.05 ? 'fria' : 'neutra'} ({features.warmth.toFixed(2)})</dd>
-                <dt>Saturação</dt>
+                <dt>Temperature</dt>
+                <dd>{features.warmth > 0.05 ? 'warm' : features.warmth < -0.05 ? 'cool' : 'neutral'} ({features.warmth.toFixed(2)})</dd>
+                <dt>Saturation</dt>
                 <dd>{pct(features.saturation)}</dd>
-                <dt>Dispersão cromática</dt>
+                <dt>Hue spread</dt>
                 <dd>{pct(features.hueSpread)}</dd>
-                <dt>Textura</dt>
+                <dt>Texture</dt>
                 <dd>{pct(features.texture)}</dd>
-                <dt>Densidade de bordas</dt>
+                <dt>Edge density</dt>
                 <dd>{pct(features.edgeDensity)}</dd>
-                <dt>Centro das formas</dt>
+                <dt>Centre of shapes</dt>
                 <dd>
                   {pct(features.edgeCenter.x)} × {pct(features.edgeCenter.y)}
                 </dd>
-                <dt>Linhas</dt>
-                <dd>{features.orientation > 0.15 ? 'horizontais' : features.orientation < -0.15 ? 'verticais' : 'mistas'}</dd>
+                <dt>Lines</dt>
+                <dd>{features.orientation > 0.15 ? 'horizontal' : features.orientation < -0.15 ? 'vertical' : 'mixed'}</dd>
               </dl>
             ) : (
-              <p className="note">Ainda sem análise.</p>
+              <p className="note">No analysis yet.</p>
             )}
           </Accordion>
-          <Accordion title="Exemplos e semente" defaultOpen>
+          <Accordion title="Examples and seed" defaultOpen>
             <div className="thumbs">
               {PHOTO_SAMPLES.map((s) => (
                 <button key={s.id} type="button" aria-pressed={photo?.sampleId === s.id} onClick={() => void load(s)} aria-label={s.title} title={s.title}>
@@ -324,17 +324,17 @@ export function PhotoView({ active, registerImport }: { active: boolean; registe
                 </button>
               ))}
             </div>
-            <p className="note">Fotografias de demonstração geradas por código neste projeto (sem direitos de terceiros).</p>
+            <p className="note">Demo photos generated by code in this project (no third-party rights).</p>
             <label className="field-label" htmlFor="pseed">
-              Semente
+              Seed
             </label>
             <input id="pseed" type="number" min={0} value={seed} onChange={(e) => setSeed(Math.max(0, Math.floor(Number(e.target.value) || 0)))} style={{ width: 120 }} />
-            <p className="note">A mesma fotografia, ambiente, descrição e semente reproduzem o mesmo plano de notas.</p>
+            <p className="note">The same photo, mood, description and seed always produce the same notes.</p>
           </Accordion>
         </div>
       </aside>
 
-      <section className="stage-col" aria-label="Fotografia e peça">
+      <section className="stage-col" aria-label="Photo and piece">
         <div
           className={`stage${dragging ? ' dragging' : ''}`}
           onDragOver={(e) => {
@@ -349,17 +349,17 @@ export function PhotoView({ active, registerImport }: { active: boolean; registe
             if (f) void load(f);
           }}
         >
-          {photo && <img className="photo" src={photo.url} alt={`Pré-visualização: ${photo.name}`} />}
+          {photo && <img className="photo" src={photo.url} alt={`Preview: ${photo.name}`} />}
           {status.kind === 'empty' && (
             <div className="overlay empty">
-              <h2>Largue aqui uma fotografia</h2>
-              <p>A imagem é analisada neste dispositivo e nunca é enviada para nenhum serviço.</p>
+              <h2>Drop a photo here</h2>
+              <p>The image is analysed on this device and is never sent to any service.</p>
               <div className="row" style={{ justifyContent: 'center' }}>
                 <button type="button" className="btn small" onClick={() => fileRef.current?.click()}>
-                  Escolher fotografia
+                  Choose photo
                 </button>
                 <button type="button" className="btn small ghost" onClick={() => void load(PHOTO_SAMPLES[0])}>
-                  Experimentar «{PHOTO_SAMPLES[0].title}»
+                  Try “{PHOTO_SAMPLES[0].title}”
                 </button>
               </div>
             </div>
@@ -367,26 +367,26 @@ export function PhotoView({ active, registerImport }: { active: boolean; registe
           {status.kind === 'busy' && (
             <div className="overlay" role="status" aria-live="polite">
               <h2>{status.stage}…</h2>
-              {status.stage.startsWith('A sintetizar') && <p>Síntese local de todas as vozes; pode demorar alguns segundos.</p>}
+              {status.stage.startsWith('Synthesising') && <p>All voices are synthesised locally; this can take a few seconds.</p>}
             </div>
           )}
           {status.kind === 'error' && (
             <div className="overlay error" role="alert">
-              <h2>Não foi possível usar esta fotografia</h2>
+              <h2>This photo could not be used</h2>
               <p>{status.message}</p>
               <button type="button" className="btn small" onClick={() => fileRef.current?.click()}>
-                Escolher outra
+                Choose another
               </button>
             </div>
           )}
         </div>
         <PianoRoll plan={ready ? plan : null} player={player} />
-        <Transport player={player} duration={rendered?.duration ?? 0} enabled={ready} label="Fotografia → Música">
+        <Transport player={player} duration={rendered?.duration ?? 0} enabled={ready} label="Photo → Music">
           <button type="button" className="btn ghost" disabled={!ready} onClick={() => setSeed((s) => (s * 1103515245 + 12345 + Math.floor(Math.random() * 997)) % 100000)}>
-            Nova variação
+            New variation
           </button>
           <button type="button" className="btn" disabled={!ready} onClick={exportWav}>
-            Exportar WAV
+            Export WAV
           </button>
         </Transport>
         {notice && (
@@ -396,7 +396,7 @@ export function PhotoView({ active, registerImport }: { active: boolean; registe
         )}
         {plan && ready && (
           <p className="note">
-            {plan.duration.toFixed(1)} s · {plan.bars} compassos a {params?.tempo} BPM · {plan.notes.length} notas · semente {seed}
+            {plan.duration.toFixed(1)} s · {plan.bars} bars at {params?.tempo} BPM · {plan.notes.length} notes · seed {seed}
           </p>
         )}
         <input

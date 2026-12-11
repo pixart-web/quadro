@@ -28,12 +28,12 @@ export async function exportPng(plan: PaintingPlan): Promise<Blob> {
   canvas.width = w;
   canvas.height = h;
   const ctx = canvas.getContext('2d', { alpha: false });
-  if (!ctx) throw new Error('Canvas 2D indisponível.');
+  if (!ctx) throw new Error('Canvas 2D is not available.');
   renderer.renderAt(ctx, plan.duration + 1);
   renderer.dispose();
   const blob = await new Promise<Blob | null>((res) => canvas.toBlob(res, 'image/png'));
   canvas.width = canvas.height = 1;
-  if (!blob) throw new Error('O navegador não conseguiu gerar o PNG.');
+  if (!blob) throw new Error('The browser could not generate the PNG.');
   return blob;
 }
 
@@ -52,9 +52,9 @@ let supportCache: Promise<VideoSupport> | null = null;
 export function detectVideoSupport(): Promise<VideoSupport> {
   if (supportCache) return supportCache;
   supportCache = (async (): Promise<VideoSupport> => {
-    const none = (reason: string): VideoSupport => ({ supported: false, container: null, videoCodec: null, audioCodec: null, label: 'indisponível', reason });
+    const none = (reason: string): VideoSupport => ({ supported: false, container: null, videoCodec: null, audioCodec: null, label: 'unavailable', reason });
     if (typeof VideoEncoder === 'undefined' || typeof AudioEncoder === 'undefined') {
-      return none('Este navegador não disponibiliza WebCodecs (VideoEncoder/AudioEncoder), necessários para gerar o vídeo localmente.');
+      return none('This browser does not provide WebCodecs (VideoEncoder/AudioEncoder), which are needed to generate the video locally.');
     }
     const size = { width: PAINT.videoWidth, height: PAINT.videoHeight, frameRate: PAINT.videoFps };
     try {
@@ -64,7 +64,7 @@ export function detectVideoSupport(): Promise<VideoSupport> {
       const v2 = await getFirstEncodableVideoCodec(['avc'], size);
       const a2 = await getFirstEncodableAudioCodec(['aac'], { numberOfChannels: 2, sampleRate: 48000 });
       if (v2 && a2) return { supported: true, container: 'mp4', videoCodec: v2, audioCodec: a2, label: 'MP4 (H.264 + AAC)' };
-      return none('Nenhuma combinação de codificadores de vídeo e áudio está disponível neste navegador.');
+      return none('No combination of video and audio encoders is available in this browser.');
     } catch (err) {
       return none(`Falha ao verificar codificadores: ${err instanceof Error ? err.message : String(err)}`);
     }
@@ -98,7 +98,7 @@ export async function exportVideo(
 ): Promise<VideoResult> {
   const support = await detectVideoSupport();
   if (!support.supported || !support.container || !support.videoCodec || !support.audioCodec) {
-    throw new Error(support.reason ?? 'Exportação de vídeo indisponível.');
+    throw new Error(support.reason ?? 'Video export is not available.');
   }
   const w = PAINT.videoWidth;
   const h = PAINT.videoHeight;
@@ -106,7 +106,7 @@ export async function exportVideo(
   canvas.width = w;
   canvas.height = h;
   const ctx = canvas.getContext('2d', { alpha: false });
-  if (!ctx) throw new Error('Canvas 2D indisponível.');
+  if (!ctx) throw new Error('Canvas 2D is not available.');
   const renderer = new PaintingRenderer(plan, w, h);
   const target = new BufferTarget();
   const output = new Output({
@@ -145,7 +145,7 @@ export async function exportVideo(
     await output.finalize();
     onProgress(1);
     const buf = target.buffer;
-    if (!buf) throw new Error('O vídeo não foi gerado.');
+    if (!buf) throw new Error('The video was not generated.');
     const mime = support.container === 'webm' ? 'video/webm' : 'video/mp4';
     return { blob: new Blob([buf], { type: mime }), extension: support.container, label: support.label, duration };
   } catch (err) {

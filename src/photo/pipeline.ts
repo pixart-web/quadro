@@ -9,13 +9,13 @@ export async function loadImage(url: string, signal: AbortSignal): Promise<HTMLI
     // onload em vez de decode(): decode() pode ficar à espera de renderização em separadores em segundo plano
     await new Promise<void>((resolve, reject) => {
       img.onload = () => (img.naturalWidth > 0 ? resolve() : reject(new Error('vazia')));
-      img.onerror = () => reject(new Error('ilegível'));
+      img.onerror = () => reject(new Error('unreadable'));
       signal.addEventListener('abort', () => reject(new CancelledError()));
       img.src = url;
     });
   } catch {
     if (signal.aborted) throw new CancelledError();
-    throw new Error('Não foi possível ler a imagem: o ficheiro está danificado ou o formato não é suportado por este navegador.');
+    throw new Error('Could not read the image: the file is damaged or its format is not supported by this browser.');
   }
   if (signal.aborted) throw new CancelledError();
   return img;
@@ -32,7 +32,7 @@ export function analyzePhoto(img: HTMLImageElement, signal: AbortSignal): Promis
   canvas.width = w;
   canvas.height = h;
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
-  if (!ctx) return Promise.reject(new Error('Canvas 2D indisponível.'));
+  if (!ctx) return Promise.reject(new Error('Canvas 2D is not available.'));
   ctx.drawImage(img, 0, 0, w, h);
   const pixels = ctx.getImageData(0, 0, w, h);
   canvas.width = canvas.height = 1;
@@ -53,11 +53,11 @@ export function analyzePhoto(img: HTMLImageElement, signal: AbortSignal): Promis
       if (e.data.id !== id) return;
       done();
       if (e.data.type === 'result') resolve(e.data.features);
-      else reject(new Error(`A análise falhou: ${e.data.message}`));
+      else reject(new Error(`Analysis failed: ${e.data.message}`));
     };
     worker.onerror = (e) => {
       done();
-      reject(new Error(`A análise falhou: ${e.message}`));
+      reject(new Error(`Analysis failed: ${e.message}`));
     };
     worker.postMessage({ id, data: pixels.data, width: w, height: h }, [pixels.data.buffer]);
   });

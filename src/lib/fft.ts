@@ -8,7 +8,7 @@ export class FFT {
   private readonly im: Float64Array;
 
   constructor(size: number) {
-    if ((size & (size - 1)) !== 0) throw new Error('O tamanho da FFT tem de ser potência de 2');
+    if ((size & (size - 1)) !== 0) throw new Error('FFT size must be a power of 2');
     this.size = size;
     this.cos = new Float64Array(size / 2);
     this.sin = new Float64Array(size / 2);
